@@ -1,0 +1,1406 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title><!--HECTOR_TITLE--></title>
+<style>
+:root {
+  --paper: #F1F4F6; --panel: #E6EBEF; --ink: #18242E; --ink-2: #56687A; --rule: #CAD3DB; --grid: #D3DBE2;
+  --cursor: #E3A21A; --mesh: rgba(24, 36, 46, 0.22); --hatch: rgba(24, 36, 46, 0.42); --plane: rgba(24, 36, 46, 0.07);
+  --neutral: #EEF1F3;
+  --font-tech: "Bahnschrift", "DIN Alternate", "DIN 2014", "D-DIN", "DIN Next LT Pro", "Barlow", "Roboto Condensed", "Arial Narrow", system-ui, sans-serif;
+  --font-text: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-code: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #131A21; --panel: #1B242D; --ink: #E3EAF0; --ink-2: #98A9B8; --rule: #2E3A46; --grid: #25303B;
+    --mesh: rgba(227, 234, 240, 0.16); --hatch: rgba(227, 234, 240, 0.28); --plane: rgba(227, 234, 240, 0.07);
+    --neutral: #3A434C; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #131A21; --panel: #1B242D; --ink: #E3EAF0; --ink-2: #98A9B8; --rule: #2E3A46; --grid: #25303B;
+  --mesh: rgba(227, 234, 240, 0.16); --hatch: rgba(227, 234, 240, 0.28); --plane: rgba(227, 234, 240, 0.07);
+  --neutral: #3A434C; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--paper); color: var(--ink); }
+body { font: 15px/1.5 var(--font-text); -webkit-font-smoothing: antialiased; }
+button, select, input { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--cursor); outline-offset: 2px; }
+[hidden] { display: none !important; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+.masthead { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 32px; padding: 22px 28px 14px; }
+.masthead h1 { margin: 0; font: 600 27px/1.15 var(--font-tech); letter-spacing: 0.005em; }
+.masthead .subject { margin: 6px 0 0; color: var(--ink-2); max-width: 78ch; }
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.toolbar label { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); font-size: 13px; }
+select { background: var(--paper); border: 1px solid var(--rule); border-radius: 4px; padding: 3px 6px; }
+.btn { background: none; border: 1px solid var(--rule); border-radius: 4px; padding: 4px 10px; cursor: pointer; font-size: 13px; }
+.btn:hover { border-color: var(--ink-2); }
+.seg { display: inline-flex; border: 1px solid var(--rule); border-radius: 4px; overflow: hidden; }
+.seg button { border: 0; background: none; padding: 3px 10px; cursor: pointer; font-size: 13px; }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+.status { min-height: 1.5em; margin: 0 28px 4px; color: var(--ink-2); font-size: 13px; }
+
+.workspace { display: grid; grid-template-columns: 252px minmax(0, 1fr); border-top: 1px solid var(--rule); }
+.rail { border-right: 1px solid var(--rule); padding: 14px 0 20px; }
+.rail h2, .notes h2 { font: 600 14px/1.3 var(--font-tech); margin: 0 0 8px; padding: 0 16px; color: var(--ink-2); letter-spacing: 0.02em; }
+.tests { list-style: none; margin: 0 0 18px; padding: 0; }
+.tests button { display: grid; grid-template-columns: 1fr auto; align-items: baseline; width: 100%; text-align: left; border: 0; border-left: 3px solid transparent; background: none; padding: 7px 16px 6px 13px; cursor: pointer; }
+.tests button:hover { background: var(--panel); }
+.tests button[aria-pressed="true"] { border-left-color: var(--cursor); background: var(--panel); }
+.tests .name { font: 600 15px/1.3 var(--font-tech); }
+.tests .peak { font: 13px/1.3 var(--font-tech); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.tests svg { grid-column: 1 / -1; width: 100%; height: 16px; margin-top: 3px; overflow: visible; }
+.tests svg path { fill: none; stroke: var(--ink-2); stroke-width: 1.2; vector-effect: non-scaling-stroke; }
+.tests button[aria-pressed="true"] svg path { stroke: var(--ink); }
+.controls { padding: 0 16px; display: grid; gap: 12px; }
+.controls label { display: grid; gap: 3px; font-size: 13px; color: var(--ink-2); }
+.controls select { width: 100%; }
+
+.stage { min-width: 0; padding: 10px 24px 18px; }
+.viewbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; border-bottom: 1px solid var(--rule); margin-bottom: 12px; }
+.viewbar [role="tab"] { border: 0; background: none; padding: 8px 0 7px; margin-bottom: -1px; border-bottom: 2px solid transparent; cursor: pointer; font: 600 15px/1.2 var(--font-tech); color: var(--ink-2); }
+.viewbar [role="tab"][aria-selected="true"] { color: var(--ink); border-bottom-color: var(--ink); }
+.viewbar .caption { margin-left: auto; font: 14px/1.3 var(--font-tech); color: var(--ink-2); padding: 8px 0; }
+.compare-line { margin: 0 0 10px; font-size: 14px; max-width: 90ch; }
+.compare-line strong { font-family: var(--font-tech); font-variant-numeric: tabular-nums; }
+
+.plotwrap { display: grid; grid-template-columns: minmax(0, 1fr) 236px; gap: 12px 20px; align-items: start; }
+.plot { position: relative; height: min(64vh, 620px); min-height: 380px; }
+.plot canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+.plot canvas:active { cursor: grabbing; }
+.readout { padding: 6px 0 8px 12px; border-left: 3px solid var(--cursor); font-size: 13px; line-height: 1.45; min-height: 140px; }
+.readout .hint { color: var(--ink-2); margin-top: 8px; }
+.readout .t { font: 600 15px/1.3 var(--font-tech); }
+.readout .v { font: 600 24px/1.2 var(--font-tech); font-variant-numeric: tabular-nums; margin: 2px 0 4px; }
+.readout .m { color: var(--ink-2); }
+.readout .flag { margin-top: 4px; }
+.below { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 24px; margin-top: 6px; font-size: 13px; color: var(--ink-2); }
+.legend { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; font: 13px var(--font-tech); font-variant-numeric: tabular-nums; }
+.legend canvas { width: 160px; height: 10px; border-radius: 2px; }
+.hatchkey { display: inline-block; width: 18px; height: 10px; border: 1px solid var(--rule); background: repeating-linear-gradient(135deg, var(--hatch) 0 1px, transparent 1px 4px); vertical-align: -1px; margin-left: 10px; }
+
+.tablewrap { overflow-x: auto; }
+table.heat { border-collapse: separate; border-spacing: 2px; font: 13px/1.2 var(--font-tech); font-variant-numeric: tabular-nums; }
+.heat th { font-weight: 600; color: var(--ink-2); padding: 4px 8px; text-align: right; white-space: nowrap; }
+.heat thead th { text-align: center; }
+.heat td { min-width: 62px; padding: 6px 8px; text-align: right; border-radius: 2px; background-color: var(--c, transparent); color: var(--tc, var(--ink)); cursor: pointer; }
+.heat td.none { background: none; outline: 1px dashed var(--grid); outline-offset: -3px; cursor: default; }
+.heat td.short { background-image: repeating-linear-gradient(135deg, var(--hatch) 0 1px, transparent 1px 5px); }
+.heat td.sel { outline: 2px solid var(--cursor); outline-offset: -2px; }
+.heat tr.bnd td { padding: 0 8px; height: 22px; background: none; text-align: left; color: var(--ink-2); font-size: 12px; border-top: 1px dashed var(--ink-2); border-radius: 0; cursor: default; }
+
+.charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px 28px; }
+.chart { max-width: 760px; }
+.chart h3 { font: 600 15px/1.3 var(--font-tech); margin: 0 0 4px; }
+.chart p { margin: 0 0 6px; color: var(--ink-2); font-size: 13px; }
+.chart svg { width: 100%; height: auto; overflow: visible; }
+svg text { font: 11px var(--font-tech); fill: var(--ink-2); font-variant-numeric: tabular-nums; }
+svg .axis { stroke: var(--rule); }
+svg .gridl { stroke: var(--grid); }
+svg .bline { stroke: var(--ink-2); stroke-dasharray: 3 3; }
+svg .line { fill: none; stroke-width: 1.6; }
+.keys { display: flex; flex-wrap: wrap; gap: 4px 12px; font: 12px var(--font-tech); color: var(--ink-2); margin-top: 4px; }
+.keys i { display: inline-block; width: 12px; height: 3px; vertical-align: 3px; margin-right: 4px; }
+table.workers { border-collapse: collapse; width: 100%; font-size: 14px; margin-top: 8px; }
+.workers th, .workers td { text-align: left; padding: 7px 12px 7px 0; border-bottom: 1px solid var(--rule); vertical-align: middle; }
+.workers th { font: 600 13px var(--font-tech); color: var(--ink-2); }
+.workers td.n { font-family: var(--font-tech); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.workers td.warn { font-size: 13px; padding-top: 0; }
+.workers td.pernode { padding-top: 0; font-size: 13px; display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.nodeshare { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.nodeshare i { width: 9px; height: 9px; border-radius: 2px; flex: none; }
+.workers .dim { color: var(--ink-2); }
+table.workers.cluster + .below { margin-bottom: 22px; }
+.workers td.warn span { border-left: 3px solid var(--cursor); padding-left: 8px; display: block; max-width: 90ch; }
+
+.notes { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 28px 40px; padding: 22px 12px 40px; border-top: 1px solid var(--rule); }
+.findings { list-style: none; margin: 0; padding: 0 16px; }
+.findings li { border-left: 3px solid var(--rule); padding: 2px 0 2px 12px; margin: 0 0 14px; max-width: 76ch; }
+.findings li.warning { border-left-color: var(--cursor); }
+.findings li.notice { border-left-color: var(--ink-2); }
+.findings h3 { margin: 0; font: 600 15px/1.35 var(--font-tech); }
+.findings .sev { color: var(--ink-2); font-weight: 400; }
+.findings p { margin: 2px 0 0; color: var(--ink-2); }
+.method { padding: 0 16px; }
+.method dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 5px 14px; margin: 0; font-size: 14px; }
+.method dt { color: var(--ink-2); }
+.method dd { margin: 0; overflow-wrap: anywhere; }
+.method code { font: 12.5px/1.5 var(--font-code); }
+footer { padding: 0 28px 28px; color: var(--ink-2); font-size: 13px; }
+
+@media (max-width: 880px) {
+  .workspace { grid-template-columns: minmax(0, 1fr); }
+  .rail { border-right: 0; border-bottom: 1px solid var(--rule); }
+  .rail { padding: 8px 0 10px; }
+  .rail h2 { display: none; }
+  .tests { display: flex; overflow-x: auto; margin-bottom: 8px; scrollbar-width: thin; }
+  .tests li { flex: 0 0 auto; }
+  .tests button { display: flex; gap: 8px; padding: 8px 12px; border-left: 0; border-bottom: 3px solid transparent; }
+  .tests button[aria-pressed="true"] { border-bottom-color: var(--cursor); }
+  .tests svg { display: none; }
+  .controls { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .notes { grid-template-columns: minmax(0, 1fr); }
+  .plot { height: 94vw; max-height: 60vh; min-height: 300px; }
+  .plotwrap { grid-template-columns: minmax(0, 1fr); }
+  .readout { min-height: 0; }
+  .masthead { padding: 18px 16px 12px; }
+  .stage { padding: 10px 12px 18px; }
+}
+</style>
+</head>
+<body>
+<header class="masthead">
+  <div>
+    <h1 id="title">hector report</h1>
+    <p class="subject" id="subject"></p>
+  </div>
+  <div class="toolbar">
+    <label id="runPick" hidden>Run <select id="runSel"></select></label>
+    <label id="basePick" hidden>Compared with <select id="baseSel"></select></label>
+    <span class="seg" id="modeSeg" hidden role="group" aria-label="Show">
+      <button type="button" data-mode="value" aria-pressed="true">Values</button>
+      <button type="button" data-mode="change" aria-pressed="false">Change</button>
+    </span>
+    <button type="button" class="btn" id="addBtn">Add a result to compare</button>
+    <input type="file" id="fileIn" accept=".json,application/json" multiple hidden>
+  </div>
+</header>
+<p class="status" id="status" role="status" aria-live="polite"></p>
+
+<main class="workspace" id="workspace">
+  <nav class="rail" aria-label="Operations">
+    <h2 id="railTitle">Operations</h2>
+    <ul class="tests" id="tests"></ul>
+    <div class="controls" id="controls">
+      <label>Measure <select id="measureSel"></select></label>
+      <label>Height <select id="scaleSel"><option value="linear">Linear</option><option value="log">Logarithmic</option></select></label>
+      <label>Colours <select id="cmapSel"><option value="viridis">Viridis</option><option value="magma">Magma</option><option value="turbo">Turbo (high contrast)</option></select></label>
+      <label id="axisXPick" hidden>Across <select id="axisXSel"></select></label>
+      <label id="axisYPick" hidden>Into the page <select id="axisYSel"></select></label>
+      <label id="slicePick" hidden>At <select id="sliceSel"></select></label>
+    </div>
+  </nav>
+  <section class="stage">
+    <div class="viewbar" role="tablist" aria-label="Views" id="viewbar">
+      <button role="tab" id="tab-surface" aria-controls="view-surface" data-view="surface">Surface</button>
+      <button role="tab" id="tab-heatmap" aria-controls="view-heatmap" data-view="heatmap">Heatmap</button>
+      <button role="tab" id="tab-slices" aria-controls="view-slices" data-view="slices">Slices</button>
+      <button role="tab" id="tab-workers" aria-controls="view-workers" data-view="workers">Where the time goes</button>
+      <span class="caption" id="caption"></span>
+    </div>
+    <p class="compare-line" id="compareLine" hidden></p>
+    <div role="tabpanel" id="view-surface" aria-labelledby="tab-surface">
+      <div class="plotwrap">
+        <div class="plot" id="plot"><canvas id="surface" tabindex="0" aria-describedby="surfaceHelp"></canvas></div>
+        <div class="readout" id="readout" aria-live="polite"></div>
+      </div>
+      <div class="below">
+        <span class="legend" id="legend"></span>
+        <span id="surfaceHelp">Drag to rotate, scroll to zoom, double-click to reset. Arrow keys rotate. Click a point to pin its readout.</span>
+      </div>
+    </div>
+    <div role="tabpanel" id="view-heatmap" aria-labelledby="tab-heatmap" hidden>
+      <div class="tablewrap" id="heatwrap"></div>
+      <div class="below"><span id="heatNote"></span></div>
+    </div>
+    <div role="tabpanel" id="view-slices" aria-labelledby="tab-slices" hidden><div class="charts" id="slices"></div></div>
+    <div role="tabpanel" id="view-workers" aria-labelledby="tab-workers" hidden><div id="workers"></div></div>
+  </section>
+</main>
+
+<section class="notes" id="notes">
+  <div>
+    <h2>What this run shows</h2>
+    <ul class="findings" id="findings"></ul>
+  </div>
+  <div class="method">
+    <h2>How it was measured</h2>
+    <dl id="method"></dl>
+  </div>
+</section>
+<footer id="footer"></footer>
+
+<script id="hector-data" type="application/json">/*HECTOR_DATA*/{}</script>
+<script>
+(() => {
+'use strict';
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const REDUCED = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+const SCHEMA = 'hector/result/v1';
+
+let payload = {};
+try { payload = JSON.parse($('#hector-data').textContent || '{}'); } catch (e) { payload = {}; }
+const RUNS = (payload.runs || []).filter(r => r && r.schema === SCHEMA);
+
+/* ---------- formatting ---------- */
+const KiB = 1024, MiB = KiB * 1024, GiB = MiB * 1024, TiB = GiB * 1024;
+function sig(v, n = 3) {
+  if (v == null || !isFinite(v)) return '–';
+  if (v === 0) return '0';
+  const d = Math.max(0, n - 1 - Math.floor(Math.log10(Math.abs(v))));
+  return v.toFixed(Math.min(d, 6));
+}
+const SIZE_UNITS = [['T', TiB], ['G', GiB], ['M', MiB], ['K', KiB]];
+const trimZeros = t => t.includes('.') ? t.replace(/\.?0+$/, '') : t;
+function fmtSize(b) {
+  for (const [u, m] of SIZE_UNITS) if (b >= m && b % m === 0) return (b / m) + u;
+  for (const [u, m] of SIZE_UNITS) if (b >= m) return trimZeros(sig(b / m)) + u;
+  return b + 'B';
+}
+function fmtBytes(b) {
+  if (b == null || !isFinite(b)) return '–';
+  for (const [u, m] of SIZE_UNITS) if (b >= m) return trimZeros(sig(b / m)) + ' ' + u + 'iB';
+  return b + ' B';
+}
+const RATE_UNITS = [['GiB/s', GiB], ['MiB/s', MiB], ['KiB/s', KiB], ['B/s', 1]];
+const rateUnit = max => RATE_UNITS.find(u => max >= u[1]) || RATE_UNITS[3];
+function fmtNs(ns) {
+  if (ns == null || !isFinite(ns)) return '–';
+  if (ns >= 1e9) return sig(ns / 1e9) + ' s';
+  if (ns >= 1e6) return sig(ns / 1e6) + ' ms';
+  if (ns >= 1e3) return sig(ns / 1e3) + ' µs';
+  return Math.round(ns) + ' ns';
+}
+function fmtOps(v) {
+  if (v >= 1e6) return sig(v / 1e6) + 'M';
+  if (v >= 1e3) return sig(v / 1e3) + 'k';
+  return sig(v);
+}
+const fmtPct = v => sig(v, v >= 100 ? 3 : 2) + '%';
+const fmtDelta = v => (v > 0 ? '+' : v < 0 ? '\u2212' : '') + sig(Math.abs(v), 2) + '%';
+
+/* ---------- measures ----------
+   What an object-storage profile can be coloured by. Throughput and ops/s
+   answer "how much"; the TTFB percentiles answer "how long until it starts
+   answering", which against S3 is usually the more useful question; the
+   phase shares answer "where did the time go"; and the reuse, error and
+   throttle rates answer "is this measuring storage at all". */
+const MEASURES = [
+  // HEAD, DELETE and COPY move no payload, so a byte rate for them is not
+  // a measurement of anything; operations per second is.
+  { id: 'tp', label: 'Throughput', kind: 'rate', better: 'high',
+    get: c => ['head', 'delete', 'copy'].includes(c.op) ? null : c.bytes_per_sec },
+  { id: 'ops', label: 'Operations per second', kind: 'ops', better: 'high', get: c => c.ops_per_sec },
+  { id: 'ttfb50', label: 'Time to first byte, median', kind: 'ns', better: 'low', get: c => c.ttfb && c.ttfb.p50_ns },
+  { id: 'ttfb99', label: 'Time to first byte, 99th', kind: 'ns', better: 'low', get: c => c.ttfb && c.ttfb.p99_ns },
+  { id: 'lat50', label: 'Operation latency, median', kind: 'ns', better: 'low', get: c => c.latency && c.latency.p50_ns },
+  { id: 'lat99', label: 'Operation latency, 99th', kind: 'ns', better: 'low', get: c => c.latency && c.latency.p99_ns },
+  { id: 'lat999', label: 'Operation latency, 99.9th', kind: 'ns', better: 'low', get: c => c.latency && c.latency.p999_ns },
+  { id: 'ttfbshare', label: 'Share of time waiting for first byte', kind: 'pct', better: 'low',
+    get: c => c.phases && c.phases.ttfb ? c.phases.ttfb.share * 100 : null },
+  { id: 'bodyshare', label: 'Share of time moving data', kind: 'pct', better: 'high',
+    get: c => c.phases && c.phases.body ? c.phases.body.share * 100 : null },
+  { id: 'reuse', label: 'Connection reuse', kind: 'pct', better: 'high', get: c => c.reuse_ratio * 100 },
+  { id: 'errpct', label: 'Failure rate', kind: 'pct', better: 'low',
+    get: c => (c.ops + (c.errors || 0)) > 0 ? 100 * (c.errors || 0) / (c.ops + (c.errors || 0)) : null },
+  { id: 'throttle', label: 'Throttled responses', kind: 'count', better: 'low', get: c => c.throttled || null },
+  { id: 'perop', label: 'Requests per operation', kind: 'count', better: 'low',
+    get: c => c.ops > 0 ? c.requests / c.ops : null },
+];
+const measuresFor = () => MEASURES;
+const measureById = id => MEASURES.find(m => m.id === id) || MEASURES[0];
+function unitFor(m, max) {
+  if (m.kind === 'rate') return rateUnit(max);
+  if (m.kind === 'ns') return max >= 1e6 ? ['ms', 1e6] : max >= 1e3 ? ['\u00b5s', 1e3] : ['ns', 1];
+  if (m.kind === 'ops') return ['ops/s', 1];
+  if (m.kind === 'count') return ['', 1];
+  return ['%', 1];
+}
+function fmtMeasure(m, v, unit) {
+  if (v == null || !isFinite(v)) return '\u2013';
+  switch (m.kind) {
+    case 'rate': { const u = unit || rateUnit(v); return sig(v / u[1]) + ' ' + u[0]; }
+    case 'ns': return fmtNs(v);
+    case 'ops': return fmtOps(v) + ' ops/s';
+    case 'pct': return fmtPct(v);
+    case 'count': return sig(v, 3);
+  }
+  return sig(v);
+}
+function valueIn(m, v, unit) { // bare number in a fixed unit, for axes and tables
+  if (v == null || !isFinite(v)) return '';
+  if (m.kind === 'rate' || m.kind === 'ns') return sig(v / unit[1]);
+  if (m.kind === 'ops') return fmtOps(v);
+  return sig(v, 3);
+}
+
+/* Operations are what the rail lists, in lifecycle order. */
+const OPS = [
+  ['put', 'PUT'], ['multipart', 'Multipart PUT'], ['get', 'GET'], ['range', 'Ranged GET'],
+  ['head', 'HEAD'], ['list', 'LIST'], ['copy', 'COPY'], ['delete', 'DELETE'],
+];
+const OP_NAME = Object.fromEntries(OPS);
+function metaOf(op) { return { key: op, name: OP_NAME[op] || op }; }
+function testsOf(r) {
+  const have = new Set((r.cells || []).map(c => c.op));
+  return OPS.filter(([k]) => have.has(k)).map(([k, name]) => ({ key: k, name }));
+}
+
+/* ---------- colour ---------- */
+const VIR = [[0.2777273272234177, 0.005407344544966578, 0.3340998053353061], [0.1050930431085774, 1.404613529898575, 1.384590162594685], [-0.3308618287255563, 0.214847559468213, 0.09509516302823659], [-4.634230498983486, -5.799100973351585, -19.33244095627987], [6.228269936347081, 14.17993336680509, 56.69055260068105], [4.776384997670288, -13.74514537774601, -65.35303263337234], [-5.435455855934631, 4.645852612178535, 26.3124352495832]];
+const MAG = [[-0.002136485053939582, -0.000749655052795221, -0.005386127855323933], [0.2516605407371642, 0.6775232436837668, 2.494026599312351], [8.353717279216625, -3.577719514958484, 0.3144679030132573], [-27.66873308576866, 14.26473078096533, -13.64921318813922], [52.17613981234068, -27.94360607168351, 12.94416944238394], [-50.76852536473588, 29.04658282127291, 4.23415299384598], [18.65570506591883, -11.48977351997711, -5.601961508734096]];
+function poly(c, t) {
+  t = clamp(t, 0, 1);
+  const out = [0, 0, 0];
+  for (let k = 0; k < 3; k++) { let v = c[6][k]; for (let i = 5; i >= 0; i--) v = v * t + c[i][k]; out[k] = Math.round(clamp(v, 0, 1) * 255); }
+  return out;
+}
+function turbo(t) {
+  t = clamp(t, 0, 1);
+  const r = 0.13572138 + t * (4.61539260 + t * (-42.66032258 + t * (132.13108234 + t * (-152.94239396 + t * 59.28637943))));
+  const g = 0.09140261 + t * (2.19418839 + t * (4.84296658 + t * (-14.18503333 + t * (4.27729857 + t * 2.82956604))));
+  const b = 0.10667330 + t * (12.64194608 + t * (-60.58204836 + t * (110.36276771 + t * (-89.90310912 + t * 27.34824973))));
+  return [r, g, b].map(v => Math.round(clamp(v, 0, 1) * 255));
+}
+const CMAPS = { viridis: t => poly(VIR, t), magma: t => poly(MAG, 0.08 + t * 0.9), turbo };
+const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const cssVar = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+// Change mode: red is worse, blue is better, neutral follows the theme.
+function diverging(t) {
+  const n = cssVar('--neutral');
+  const stops = [[-1, hex('#B2182B')], [-0.45, hex('#E0806A')], [0, n.startsWith('#') ? hex(n) : [238, 241, 243]], [0.45, hex('#72A9D2')], [1, hex('#2166AC')]];
+  t = clamp(t, -1, 1);
+  for (let i = 1; i < stops.length; i++) {
+    if (t <= stops[i][0]) {
+      const [a, ca] = stops[i - 1], [b, cb] = stops[i];
+      const k = (t - a) / (b - a);
+      return ca.map((v, j) => Math.round(v + (cb[j] - v) * k));
+    }
+  }
+  return stops[stops.length - 1][1];
+}
+const rgb = c => `rgb(${c[0]},${c[1]},${c[2]})`;
+const isLight = c => (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) / 255 > 0.56;
+
+/* ---------- state ---------- */
+const S = {
+  run: Math.max(0, RUNS.length - 1), base: Math.max(0, RUNS.length - 2),
+  mode: RUNS.length > 1 ? 'change' : 'value',
+  test: null, measure: 'tp', view: 'surface', scale: 'linear', cmap: 'viridis',
+  pinned: null, animate: true,
+  // Which two of file size, record size and worker count the surface uses,
+  // and the value the third is held at.
+  tpX: null, tpY: null, tpSlice: null, axesFor: null,
+};
+const run = () => RUNS[S.run];
+const baseRun = () => RUNS[S.base];
+const changeMode = () => S.mode === 'change' && RUNS.length > 1 && S.base !== S.run;
+
+
+/* ---------- axes ----------
+   A surface needs two axes, and an S3 profile has three that matter:
+   object size, multipart part size and concurrency. Which two to plot is
+   the reader's choice, so the pair is picked rather than assumed. */
+const AXES = {
+  size: { id: 'size', label: 'Object size', of: c => c.object_size, tick: fmtSize, fmt: v => fmtBytes(v) + ' objects' },
+  part: { id: 'part', label: 'Part size', of: c => c.part_size || 0, tick: fmtSize, fmt: v => fmtBytes(v) + ' parts' },
+  conc: { id: 'conc', label: 'Concurrency', of: c => c.concurrency, tick: v => String(v), fmt: v => v + ' concurrent' },
+};
+const AXIS_IDS = ['size', 'part', 'conc'];
+function axisOf(r, id) { return AXES[id] || AXES.size; }
+
+/* The axes this run actually varies, widest first. Part size only varies
+   for multipart uploads, so it appears only when they were profiled. */
+function runAxes(r, op) {
+  const cells = (r.cells || []).filter(c => !op || c.op === op);
+  return AXIS_IDS
+    .map(id => ({ id, values: [...new Set(cells.map(AXES[id].of))].filter(v => v > 0).sort((a, b) => a - b) }))
+    .filter(a => a.values.length > 1)
+    .sort((a, b) => b.values.length - a.values.length);
+}
+function canGrid(r, op) { return runAxes(r, op).length >= 2; }
+function hasGrid(r) { return canGrid(r, S.test) || canGrid(r, null); }
+
+/* ---------- grids ---------- */
+/* One plane of the profile: an operation, two chosen axes, and the third
+   axis held at one value. */
+function grid(r, op, m, xId, yId, slice) {
+  const ax = axisOf(r, xId), ay = axisOf(r, yId);
+  const sliceId = AXIS_IDS.find(id => id !== xId && id !== yId);
+  const all = (r.cells || []).filter(c => c.op === op);
+  const use = slice == null ? all : all.filter(c => AXES[sliceId].of(c) === slice);
+  const xs = [...new Set(use.map(ax.of))].filter(v => v > 0).sort((a, b) => a - b);
+  const ys = [...new Set(use.map(ay.of))].filter(v => v > 0).sort((a, b) => a - b);
+  const idx = new Map(use.map(c => [ax.of(c) + ':' + ay.of(c), c]));
+  const cell = (i, j) => idx.get(xs[i] + ':' + ys[j]);
+  const z = xs.map((x, i) => ys.map((y, j) => {
+    const c = cell(i, j);
+    if (!c) return null;
+    const v = m.get(c);
+    return v == null || !isFinite(v) ? null : v;
+  }));
+  const short = (i, j) => { const c = cell(i, j); return !!(c && c.short); };
+  return { xs, ys, z, cell, short, xAxis: ax, yAxis: ay, sliceId, slice };
+}
+function gridFor(r, op, m) { return grid(r, op, m, S.tpX, S.tpY, S.tpSlice); }
+
+function changeGrid(b, a, test, m) {
+  const gb = gridFor(b, test, m), ga = gridFor(a, test, m);
+  const xs = [...new Set([...ga.xs, ...gb.xs])].sort((p, q) => p - q);
+  const ys = [...new Set([...ga.ys, ...gb.ys])].sort((p, q) => p - q);
+  const find = (g, f, r) => { const i = g.xs.indexOf(f), j = g.ys.indexOf(r); return i < 0 || j < 0 ? null : [i, j]; };
+  const val = (g, f, r) => { const p = find(g, f, r); return p ? g.z[p[0]][p[1]] : null; };
+  const cellOf = (g, f, r) => { const p = find(g, f, r); return p ? g.cell(p[0], p[1]) : null; };
+  const z = xs.map(f => ys.map(r => {
+    const vb = val(gb, f, r), va = val(ga, f, r);
+    return vb > 0 && va != null ? (va / vb - 1) * 100 : null;
+  }));
+  const isShort = c => !!(c && c.short);
+  return {
+    xs, ys, z, change: true, xAxis: ga.xAxis, yAxis: ga.yAxis, tp: ga.tp,
+    sliceId: ga.sliceId, slice: ga.slice,
+    pair: (i, j) => ({ b: val(gb, xs[i], ys[j]), a: val(ga, xs[i], ys[j]) }),
+    cell: (i, j) => cellOf(ga, xs[i], ys[j]),
+    short: (i, j) => isShort(cellOf(ga, xs[i], ys[j])) || isShort(cellOf(gb, xs[i], ys[j])),
+  };
+}
+function extent(z) {
+  let lo = Infinity, hi = -Infinity;
+  for (const row of z) for (const v of row) if (v != null) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+  return [lo, hi];
+}
+function niceTicks(lo, hi, n = 5) {
+  if (!(hi > lo)) return [isFinite(lo) ? lo : 0];
+  const step0 = (hi - lo) / n, mag = Math.pow(10, Math.floor(Math.log10(step0)));
+  const step = [1, 2, 2.5, 5, 10].map(k => k * mag).find(s => s >= step0) || step0;
+  const out = [];
+  for (let v = Math.ceil(lo / step) * step; v <= hi + step * 1e-9; v += step) out.push(Math.abs(v) < step * 1e-9 ? 0 : v);
+  return out;
+}
+function logTicks(lo, hi) {
+  const out = [];
+  for (let e = Math.floor(Math.log10(lo)); e <= Math.ceil(Math.log10(hi)); e++) for (const k of [1, 2, 5]) { const v = k * Math.pow(10, e); if (v >= lo && v <= hi) out.push(v); }
+  return out.length >= 2 ? out : [lo, hi];
+}
+
+/* ---------- 3D surface ---------- */
+class Surface {
+  constructor(wrap) {
+    this.wrap = wrap;
+    this.canvas = $('canvas', wrap);
+    this.ctx = this.canvas.getContext('2d');
+    this.defaults = { az: -0.72, el: 0.5, zoom: 1 };
+    Object.assign(this, this.defaults);
+    this.intro = 1; this.hover = null; this.d = null; this.w = 0; this.h = 0;
+    new ResizeObserver(() => this.resize()).observe(wrap);
+    const cv = this.canvas;
+    let drag = null;
+    cv.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY, az: this.az, el: this.el, moved: false }; cv.setPointerCapture(e.pointerId); });
+    cv.addEventListener('pointermove', e => {
+      if (drag) {
+        const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+        if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
+        if (drag.moved) {
+          this.az = drag.az - dx * 0.008;
+          this.el = clamp(drag.el + dy * 0.008, 0.06, 1.45);
+          this.draw();
+        }
+        return;
+      }
+      if (S.pinned) return;
+      const r = cv.getBoundingClientRect();
+      this.setHover(this.pick(e.clientX - r.left, e.clientY - r.top));
+    });
+    cv.addEventListener('pointerup', e => {
+      if (drag && !drag.moved) {
+        const r = cv.getBoundingClientRect();
+        const p = this.pick(e.clientX - r.left, e.clientY - r.top);
+        S.pinned = p && !(S.pinned && S.pinned.i === p.i && S.pinned.j === p.j) ? p : null;
+        this.setHover(S.pinned || p);
+      }
+      drag = null;
+    });
+    cv.addEventListener('pointerleave', () => { if (!S.pinned && !drag) this.setHover(null); });
+    cv.addEventListener('wheel', e => { e.preventDefault(); this.zoom = clamp(this.zoom * Math.exp(-e.deltaY * 0.0012), 0.55, 2.6); this.draw(); }, { passive: false });
+    cv.addEventListener('dblclick', () => { Object.assign(this, this.defaults); this.draw(); });
+    cv.addEventListener('keydown', e => {
+      const k = e.key;
+      if (k === 'ArrowLeft') this.az += 0.12;
+      else if (k === 'ArrowRight') this.az -= 0.12;
+      else if (k === 'ArrowUp') this.el = clamp(this.el + 0.08, 0.06, 1.45);
+      else if (k === 'ArrowDown') this.el = clamp(this.el - 0.08, 0.06, 1.45);
+      else if (k === '+' || k === '=') this.zoom = clamp(this.zoom * 1.12, 0.55, 2.6);
+      else if (k === '-') this.zoom = clamp(this.zoom / 1.12, 0.55, 2.6);
+      else if (k === '0') Object.assign(this, this.defaults);
+      else return;
+      e.preventDefault();
+      this.draw();
+    });
+  }
+  resize() {
+    const r = this.wrap.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    this.w = r.width; this.h = r.height;
+    this.canvas.width = Math.round(r.width * dpr); this.canvas.height = Math.round(r.height * dpr);
+    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.draw();
+  }
+  set(d) {
+    this.d = d;
+    const nx = d.xs.length, ny = d.ys.length;
+    const lx = d.xs.map(Math.log2), ly = d.ys.map(Math.log2);
+    const map = (arr, i) => arr.length < 2 ? 0 : -1 + 2 * (arr[i] - arr[0]) / (arr[arr.length - 1] - arr[0]);
+    this.X = d.xs.map((_, i) => map(lx, i));
+    this.Y = d.ys.map((_, j) => map(ly, j));
+    this.xOf = bytes => nx < 2 ? 0 : -1 + 2 * (Math.log2(bytes) - lx[0]) / (lx[nx - 1] - lx[0]);
+    if (S.animate && !REDUCED) {
+      S.animate = false;
+      this.intro = 0;
+      const t0 = performance.now();
+      const step = t => {
+        const k = Math.min(1, (t - t0) / 750);
+        this.intro = 1 - Math.pow(1 - k, 3);
+        this.draw();
+        if (k < 1) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    } else {
+      this.intro = 1;
+    }
+    this.setHover(S.pinned);
+  }
+  zn(v) { // value -> height in 0..1
+    const d = this.d;
+    if (d.change) return 0.5 + 0.5 * clamp(v / d.span, -1, 1);
+    if (d.log) return d.lo > 0 ? 0.06 + 0.94 * clamp((Math.log(v) - Math.log(d.lo)) / (Math.log(d.hi) - Math.log(d.lo) || 1), 0, 1) : 0;
+    return d.hi > 0 ? clamp(v / d.hi, 0, 1) : 0;
+  }
+  // Unit-scale projection: [x right, y up, depth away from the viewer].
+  core(X, Y, Z, az, el) {
+    const ca = Math.cos(az), sa = Math.sin(az), ce = Math.cos(el), se = Math.sin(el);
+    const x1 = X * ca - Y * sa, y1 = X * sa + Y * ca, zc = (Z - 0.5) * 1.1;
+    const up = zc * ce + y1 * se, depth = y1 * ce - zc * se;
+    const f = 12 / (12 + depth); // mild perspective: depth cue without distortion
+    return [f * x1, f * up, depth];
+  }
+  // Fit the box and its labels to the canvas for every azimuth at the
+  // current elevation, so horizontal rotation never rescales the view.
+  fit() {
+    const key = this.el.toFixed(3) + ':' + this.w + ':' + this.h;
+    if (this._fitKey === key) return this._fit;
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (let a = 0; a < 36; a++) for (const X of [-1.3, 1.3]) for (const Y of [-1.3, 1.3]) for (const Z of [0, 1]) {
+      const [x, y] = this.core(X, Y, Z, a / 36 * 2 * Math.PI, this.el);
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+    }
+    const padL = 62, padR = 10, padT = 34, padB = 8;
+    const s = Math.min((this.w - padL - padR) / (x1 - x0), (this.h - padT - padB) / (y1 - y0));
+    this._fit = { s, ox: padL + (this.w - padL - padR - s * (x1 - x0)) / 2 - s * x0, oy: padT + (this.h - padT - padB - s * (y1 - y0)) / 2 + s * y1 };
+    this._fitKey = key;
+    return this._fit;
+  }
+  proj(X, Y, Z) {
+    const [x, y, depth] = this.core(X, Y, Z * this.intro, this.az, this.el);
+    const f = this.fit(), s = f.s * this.zoom;
+    return [f.ox + s * x, f.oy - s * y, depth];
+  }
+  pick(mx, my) {
+    const d = this.d;
+    if (!d) return null;
+    let best = null, bd = 22 * 22;
+    for (let i = 0; i < d.xs.length; i++) for (let j = 0; j < d.ys.length; j++) {
+      const v = d.z[i][j];
+      if (v == null) continue;
+      const [sx, sy, dep] = this.proj(this.X[i], this.Y[j], this.zn(v));
+      const dist = (sx - mx) ** 2 + (sy - my) ** 2;
+      if (dist < bd - 4 || (best && Math.abs(dist - bd) <= 4 && dep < best.dep)) { bd = dist; best = { i, j, dep }; }
+    }
+    return best ? { i: best.i, j: best.j } : null;
+  }
+  setHover(p) {
+    this.hover = p;
+    this.draw();
+    renderReadout(p);
+  }
+  hatch(color) {
+    if (this._hatch && this._hatchColor === color) return this._hatch;
+    const t = document.createElement('canvas');
+    t.width = t.height = 6;
+    const g = t.getContext('2d');
+    g.strokeStyle = color; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(0, 6); g.lineTo(6, 0); g.stroke();
+    this._hatch = this.ctx.createPattern(t, 'repeat');
+    this._hatchColor = color;
+    return this._hatch;
+  }
+  draw() {
+    const c = this.ctx, d = this.d;
+    if (!this.w) return;
+    c.clearRect(0, 0, this.w, this.h);
+    if (!d || !d.xs.length || !d.ys.length) return;
+    const col = { ink: cssVar('--ink'), ink2: cssVar('--ink-2'), grid: cssVar('--grid'), rule: cssVar('--rule'), panel: cssVar('--panel'),
+      mesh: cssVar('--mesh'), hatch: cssVar('--hatch'), plane: cssVar('--plane'), cursor: cssVar('--cursor'), paper: cssVar('--paper') };
+    const tech = cssVar('--font-tech');
+    const P = (X, Y, Z) => this.proj(X, Y, Z);
+    const bx = Math.sin(this.az) > 0 ? 1 : -1, by = Math.cos(this.az) > 0 ? 1 : -1; // walls farthest from the viewer
+    const line = (a, b, color, w = 1, dash) => {
+      c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]);
+      c.strokeStyle = color; c.lineWidth = w; c.setLineDash(dash || []); c.stroke(); c.setLineDash([]);
+    };
+    const poly = (pts, fill, stroke) => {
+      c.beginPath(); c.moveTo(pts[0][0], pts[0][1]);
+      for (let k = 1; k < pts.length; k++) c.lineTo(pts[k][0], pts[k][1]);
+      c.closePath();
+      if (fill) { c.fillStyle = fill; c.fill(); }
+      if (stroke) { c.strokeStyle = stroke; c.lineWidth = 0.75; c.stroke(); }
+    };
+    // Back walls and floor with grid lines at every measured size.
+    c.globalAlpha = 0.6;
+    poly([P(bx, -1, 0), P(bx, 1, 0), P(bx, 1, 1), P(bx, -1, 1)], col.panel);
+    poly([P(-1, by, 0), P(1, by, 0), P(1, by, 1), P(-1, by, 1)], col.panel);
+    c.globalAlpha = 1;
+    poly([P(-1, -1, 0), P(1, -1, 0), P(1, 1, 0), P(-1, 1, 0)], null, col.rule);
+    for (const X of this.X) line(P(X, -1, 0), P(X, 1, 0), col.grid);
+    for (const Y of this.Y) line(P(-1, Y, 0), P(1, Y, 0), col.grid);
+    const zt = d.ticks.map(v => [v, this.zn(v)]);
+    for (const [, z] of zt) { line(P(bx, -1, z), P(bx, 1, z), col.grid); line(P(-1, by, z), P(1, by, z), col.grid); }
+    if (d.change) poly([P(-1, -1, 0.5), P(1, -1, 0.5), P(1, 1, 0.5), P(-1, 1, 0.5)], col.plane, col.rule);
+
+    // Cells and boundary planes, painted back to front.
+    const nx = d.xs.length, ny = d.ys.length;
+    const V = d.xs.map((_, i) => d.ys.map((_, j) => {
+      const v = d.z[i][j];
+      if (v == null) return null;
+      const Z = this.zn(v);
+      return { X: this.X[i], Y: this.Y[j], Z, v, p: P(this.X[i], this.Y[j], Z) };
+    }));
+    const L = [-0.35, -0.55, 0.76];
+    const polys = [];
+    for (let i = 0; i + 1 < nx; i++) for (let j = 0; j + 1 < ny; j++) {
+      const q = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]].filter(([a, b]) => V[a][b]);
+      if (q.length < 3) continue; // a triangle where auto mode skipped a cell
+      const vs = q.map(([a, b]) => V[a][b]);
+      const u = [vs[1].X - vs[0].X, vs[1].Y - vs[0].Y, (vs[1].Z - vs[0].Z) * 1.1];
+      const w = [vs[2].X - vs[0].X, vs[2].Y - vs[0].Y, (vs[2].Z - vs[0].Z) * 1.1];
+      const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+      const shade = 0.62 + 0.38 * Math.abs((n[0] * L[0] + n[1] * L[1] + n[2] * L[2]) / (Math.hypot(n[0], n[1], n[2]) || 1));
+      polys.push({ kind: 'cell', pts: vs.map(v => v.p), depth: vs.reduce((s, v) => s + v.p[2], 0) / vs.length,
+        mean: vs.reduce((s, v) => s + v.v, 0) / vs.length, shade, short: q.some(([a, b]) => d.short(a, b)) });
+    }
+    const bounds = [];
+    for (const b of d.bounds) {
+      if (nx < 2 || b.bytes <= d.xs[0] || b.bytes >= d.xs[nx - 1]) continue;
+      const Xb = this.xOf(b.bytes);
+      bounds.push({ name: b.name, bytes: b.bytes, Xb });
+      const Ys = ny > 1 ? this.Y : [-1, 1];
+      for (let j = 0; j + 1 < Ys.length; j++) {
+        const pts = [P(Xb, Ys[j], 0), P(Xb, Ys[j + 1], 0), P(Xb, Ys[j + 1], 1), P(Xb, Ys[j], 1)];
+        polys.push({ kind: 'plane', pts, depth: pts.reduce((s, p) => s + p[2], 0) / 4 });
+      }
+    }
+    polys.sort((a, b) => b.depth - a.depth);
+    for (const p of polys) {
+      if (p.kind === 'plane') { poly(p.pts, col.plane); continue; }
+      poly(p.pts, rgb(d.color(p.mean).map(v => Math.round(v * p.shade))), col.mesh);
+      if (p.short) poly(p.pts, this.hatch(col.hatch));
+    }
+    if (nx < 2 || ny < 2) { // a single row or column: draw points joined by a line
+      const pts = V.flat().filter(Boolean);
+      c.beginPath();
+      pts.forEach((v, k) => (k ? c.lineTo(v.p[0], v.p[1]) : c.moveTo(v.p[0], v.p[1])));
+      c.strokeStyle = col.ink; c.lineWidth = 1.5; c.stroke();
+      for (const v of pts) { c.beginPath(); c.arc(v.p[0], v.p[1], 4, 0, 7); c.fillStyle = rgb(d.color(v.v)); c.fill(); c.strokeStyle = col.ink; c.stroke(); }
+    }
+    // Boundary annotations sit on top, like marks drawn on a plot.
+    c.font = '12px ' + tech;
+    c.textBaseline = 'bottom';
+    c.textAlign = 'center';
+    const placed = [];
+    for (const b of bounds) {
+      const a = P(b.Xb, -by, 1), z = P(b.Xb, by, 1);
+      line(P(b.Xb, -by, 0), a, col.ink2, 1, [4, 4]);
+      line(a, z, col.ink2, 1, [4, 4]);
+      const txt = b.name + ' ' + fmtBytes(b.bytes);
+      const w = c.measureText(txt).width;
+      let y = a[1] - 4;
+      // Neighbouring limits (say L3 and the dirty limit) sit close on a log
+      // axis; stack their labels instead of overprinting them.
+      for (let guard = 0; guard < 6 && placed.some(q => Math.abs(q.x - a[0]) < (q.w + w) / 2 + 6 && Math.abs(q.y - y) < 14); guard++) y -= 15;
+      placed.push({ x: a[0], y, w });
+      c.fillStyle = col.ink;
+      c.fillText(txt, a[0], y);
+    }
+    // Size labels along the front edges, thinned where they would collide.
+    c.fillStyle = col.ink2;
+    c.textBaseline = 'middle';
+    const mid = this.proj(0, 0, 0)[0];
+    const labels = items => {
+      let last = null;
+      for (const [txt, p] of items) {
+        if (last && Math.hypot(p[0] - last[0], p[1] - last[1]) < 30) continue;
+        c.textAlign = p[0] < mid - 4 ? 'right' : p[0] > mid + 4 ? 'left' : 'center';
+        c.fillText(txt, p[0], p[1]);
+        last = p;
+      }
+    };
+    labels(d.xs.map((f, i) => [d.xAxis.tick(f), P(this.X[i], -by * 1.14, 0)]));
+    labels(d.ys.map((r, j) => [d.yAxis.tick(r), P(-bx * 1.14, this.Y[j], 0)]));
+    c.font = '600 13px ' + tech;
+    c.fillStyle = col.ink;
+    c.textAlign = 'center';
+    const tx = P(0, -by * 1.45, 0), ty = P(-bx * 1.45, 0, 0);
+    c.fillText(d.xAxis.label, tx[0], tx[1]);
+    c.fillText(d.yAxis.label, ty[0], ty[1]);
+    // Height scale on the left-hand vertical back edge.
+    const e1 = P(bx, -by, 0), e2 = P(-bx, by, 0);
+    const [ex, ey] = e1[0] < e2[0] ? [bx, -by] : [-bx, by];
+    c.font = '12px ' + tech;
+    c.fillStyle = col.ink2;
+    c.textAlign = 'right';
+    let lastY = null;
+    for (const [v, z] of zt) {
+      const p = P(ex, ey, z);
+      if (lastY !== null && Math.abs(p[1] - lastY) < 16) continue;
+      c.fillText(d.tickLabel(v), p[0] - 8, p[1]);
+      lastY = p[1];
+    }
+    const top = P(ex, ey, 1);
+    c.font = '600 13px ' + tech;
+    c.fillStyle = col.ink;
+    c.textAlign = 'left';
+    c.fillText(d.zTitle, Math.max(8, top[0] - 40), Math.max(14, top[1] - 22));
+    // Hover: a reading aid dropped to the floor and both axes.
+    const h = this.hover;
+    if (h && d.z[h.i] && d.z[h.i][h.j] != null) {
+      const X = this.X[h.i], Y = this.Y[h.j], Z = this.zn(d.z[h.i][h.j]);
+      const pt = P(X, Y, Z), foot = P(X, Y, 0);
+      line(pt, foot, col.cursor, 1.5, [3, 3]);
+      line(foot, P(X, -by, 0), col.cursor, 1.5, [3, 3]);
+      line(foot, P(-bx, Y, 0), col.cursor, 1.5, [3, 3]);
+      c.beginPath(); c.arc(pt[0], pt[1], 5.5, 0, 7);
+      c.fillStyle = col.paper; c.fill();
+      c.lineWidth = 2.5; c.strokeStyle = col.cursor; c.stroke();
+    }
+  }
+}
+
+/* ---------- view data ---------- */
+function viewData() {
+  const m = measureById(S.measure);
+  const g = changeMode() ? changeGrid(baseRun(), run(), S.test, m) : gridFor(run(), S.test, m);
+  const [lo, hi] = extent(g.z);
+  const cmap = CMAPS[S.cmap] || CMAPS.viridis;
+  // An endpoint does not publish its cache or rate limits, so there is
+  // nothing to draw a boundary plane at. The findings say where the limits
+  // showed up instead.
+  const bounds = [];
+  if (g.change) {
+    // Scale to the 95th percentile of reliable cells so one outlier
+    // (often a too-short cell) cannot wash out every other colour.
+    const mags = [];
+    g.z.forEach((row, i) => row.forEach((v, j) => { if (v != null && !g.short(i, j)) mags.push(Math.abs(v)); }));
+    if (!mags.length) g.z.forEach(row => row.forEach(v => { if (v != null) mags.push(Math.abs(v)); }));
+    mags.sort((p, q) => p - q);
+    const p95 = mags.length ? mags[Math.min(mags.length - 1, Math.floor(mags.length * 0.95))] : 0;
+    const span = Math.max(10, p95);
+    const sign = m.better === 'low' ? -1 : 1; // colour by better/worse, not by sign
+    return Object.assign(g, { span, bounds, lo: -span, hi: span, unit: ['%', 1], ticks: niceTicks(-span, span, 4),
+      tickLabel: v => fmtDelta(v), zTitle: 'Change from baseline, %', color: v => diverging(sign * v / span) });
+  }
+  const unit = unitFor(m, hi);
+  const log = S.scale === 'log' && lo > 0 && hi > lo;
+  return Object.assign(g, {
+    lo, hi, log, bounds, unit,
+    ticks: log ? logTicks(lo / unit[1], hi / unit[1]).map(t => t * unit[1]) : niceTicks(0, hi / unit[1], 5).map(t => t * unit[1]),
+    tickLabel: v => valueIn(m, v, unit),
+    zTitle: m.label + ', ' + unit[0],
+    color: v => {
+      let t = log ? (Math.log(v) - Math.log(lo)) / (Math.log(hi) - Math.log(lo) || 1) : (hi > 0 ? v / hi : 0);
+      if (m.better === 'low') t = 1 - t; // brighter always means better
+      return cmap(clamp(t, 0, 1));
+    },
+  });
+}
+
+/* ---------- readout ---------- */
+function renderReadout(p) {
+  const el = $('#readout');
+  const d = surface.d;
+  if (!d) { el.innerHTML = ''; return; }
+  const m = measureById(S.measure);
+  const name = esc(metaOf(S.test).name);
+  if (!p || !d.z[p.i] || d.z[p.i][p.j] == null) {
+    let best = null, worst = null;
+    d.xs.forEach((_, i) => d.ys.forEach((_, j) => {
+      const v = d.z[i][j];
+      if (v == null) return;
+      const good = d.change ? (m.better === 'low' ? -v : v) : (m.better === 'low' ? -v : v);
+      if (!best || good > best.g) best = { i, j, v, g: good };
+      if (!worst || good < worst.g) worst = { i, j, v, g: good };
+    }));
+    const at = q => `${d.xAxis.fmt(d.xs[q.i])}, ${d.yAxis.fmt(d.ys[q.j])}`;
+    const val = v => d.change ? fmtDelta(v) : fmtMeasure(m, v, d.unit);
+    el.innerHTML = best ? `<div class="t">${name}</div>` +
+      `<div class="m">${d.change ? 'Best change' : 'Best'}</div><div class="v">${val(best.v)}</div><div class="m">${at(best)}</div>` +
+      `<div class="m" style="margin-top:8px">${d.change ? 'Worst change' : 'Worst'}: ${val(worst.v)}</div><div class="m">${at(worst)}</div>` +
+      '<div class="hint">Point at the surface for exact values.</div>' : `<div class="t">${name}</div><div class="hint">No data for this measure.</div>`;
+    return;
+  }
+  let h = `<div class="t">${name}</div><div class="m">${d.xAxis.fmt(d.xs[p.i])}, ${d.yAxis.fmt(d.ys[p.j])}</div>`;
+  if (d.change) {
+    const pr = d.pair(p.i, p.j);
+    h += `<div class="v">${fmtDelta(d.z[p.i][p.j])}</div><div class="m">${fmtMeasure(m, pr.b)} in the baseline, ${fmtMeasure(m, pr.a)} now</div>`;
+  } else {
+    h += `<div class="v">${fmtMeasure(m, d.z[p.i][p.j])}</div>`;
+    const c = d.cell(p.i, p.j);
+    if (c) h += cellDetail(c, m);
+    if (d.slice != null) h += `<div class="m">at ${axisOf(run(), d.sliceId).fmt(d.slice)}</div>`;
+  }
+  if (d.short(p.i, p.j)) h += `<div class="flag">Ran for under ${fmtNs((run().config || {}).min_reliable_duration || 1e5)}; read it as order-of-magnitude.</div>`;
+  if (S.pinned) h += '<div class="hint">Pinned. Click the point again to release it.</div>';
+  el.innerHTML = h;
+}
+/* What one cell says, for the pinned readout. */
+function cellDetail(c, m) {
+  const out = [];
+  if (m.id !== 'tp') out.push('Throughput ' + fmtMeasure(MEASURES[0], c.bytes_per_sec));
+  out.push(`${c.ops} operations, ${c.requests} requests, ${fmtBytes(c.bytes)} moved`);
+  if (c.ttfb) out.push(`First byte p50 ${fmtNs(c.ttfb.p50_ns)}, p99 ${fmtNs(c.ttfb.p99_ns)}`);
+  if (c.latency) out.push(`Operation p50 ${fmtNs(c.latency.p50_ns)}, p99 ${fmtNs(c.latency.p99_ns)}`);
+  out.push(`${fmtPct(c.reuse_ratio * 100)} of requests reused a connection`);
+  if (c.errors) out.push(`${c.errors} failed (${Object.keys(c.error_codes || {}).join(', ')})`);
+  if (c.throttled) out.push(`${c.throttled} throttled`);
+  if (c.phases) {
+    const parts = PHASES.filter(([k]) => c.phases[k] && c.phases[k].share > 0.02)
+      .map(([k, name]) => `${name.toLowerCase()} ${fmtPct(c.phases[k].share * 100)}`);
+    if (parts.length) out.push('Time: ' + parts.join(', '));
+  }
+  let h = out.map(x => `<div class="m">${esc(x)}</div>`).join('');
+  for (const w of c.warnings || []) h += `<div class="flag">${esc(w)}</div>`;
+  return h;
+}
+
+/* ---------- heatmap ---------- */
+function renderHeatmap(d) {
+  const m = measureById(S.measure);
+  let h = `<table class="heat"><caption class="sr">${esc(metaOf(S.test).name)}: ${d.change ? 'change from baseline, percent' : esc(m.label + ', ' + d.unit[0])}</caption><thead><tr><th scope="col">${esc(d.xAxis.label)} \\ ${esc(d.yAxis.label.toLowerCase())}</th>`;
+  for (const r of d.ys) h += `<th scope="col">${d.yAxis.tick(r)}</th>`;
+  h += '</tr></thead><tbody>';
+  const bs = [...d.bounds].sort((a, b) => a.bytes - b.bytes);
+  d.xs.forEach((f, i) => {
+    for (const b of bs) if (i > 0 && b.bytes > d.xs[i - 1] && b.bytes <= f) {
+      h += `<tr class="bnd"><td colspan="${d.ys.length + 1}">${esc(b.name)} ${fmtBytes(b.bytes)}${b.note ? ': ' + esc(b.note) : ''}</td></tr>`;
+    }
+    h += `<tr><th scope="row">${d.xAxis.tick(f)}</th>`;
+    d.ys.forEach((r, j) => {
+      const v = d.z[i][j];
+      if (v == null) { h += '<td class="none"><span class="sr">not measured</span></td>'; return; }
+      const cc = d.color(v);
+      const cls = [d.short(i, j) ? 'short' : '', S.pinned && S.pinned.i === i && S.pinned.j === j ? 'sel' : ''].join(' ').trim();
+      h += `<td class="${cls}" data-i="${i}" data-j="${j}" style="--c:${rgb(cc)};--tc:${isLight(cc) ? '#15212B' : '#F4F7F9'}">${d.change ? fmtDelta(v) : valueIn(m, v, d.unit)}</td>`;
+    });
+    h += '</tr>';
+  });
+  $('#heatwrap').innerHTML = h + '</tbody></table>';
+  $('#heatNote').textContent = (d.change ? 'Percent change from the baseline; red is worse, blue is better. ' : `Values in ${d.unit[0]}. `) +
+    'Hatched cells ran too briefly to trust; dashed cells were not measured. Select a cell to find it on the surface.';
+}
+
+/* ---------- slices ---------- */
+function lineChart({ title, sub, xs, series, xLabel, fmtX = fmtSize, yUnit, fmtY, bounds, log, change, div = 1 }) {
+  const W = 560, H = 290, L = 58, R = 16, T = 14, B = 42;
+  const lx = xs.map(Math.log2);
+  const X = v => xs.length < 2 ? (L + W - R) / 2 : L + (Math.log2(v) - lx[0]) / (lx[lx.length - 1] - lx[0]) * (W - L - R);
+  let lo = Infinity, hi = -Infinity;
+  for (const s of series) for (const v of s.vals) if (v != null) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+  if (!isFinite(lo)) return '';
+  if (change) { const a = Math.max(Math.abs(lo), Math.abs(hi), 5); lo = -a; hi = a; } else if (!log) lo = 0;
+  const useLog = log && lo > 0 && hi > lo;
+  const Y = v => T + (H - T - B) * (1 - (useLog ? (Math.log(v) - Math.log(lo)) / (Math.log(hi) - Math.log(lo)) : (v - lo) / (hi - lo || 1)));
+  let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(title)}">`;
+  for (const t of (useLog ? logTicks(lo / div, hi / div) : niceTicks(lo / div, hi / div, 5)).map(t => t * div)) s += `<line class="gridl" x1="${L}" x2="${W - R}" y1="${Y(t)}" y2="${Y(t)}"/><text x="${L - 6}" y="${Y(t) + 4}" text-anchor="end">${fmtY(t)}</text>`;
+  let lastX = -99;
+  for (const x of xs) { const px = X(x); if (px - lastX < 30) continue; s += `<text x="${px}" y="${H - B + 16}" text-anchor="middle">${fmtX(x)}</text>`; lastX = px; }
+  s += `<line class="axis" x1="${L}" x2="${W - R}" y1="${H - B}" y2="${H - B}"/><text x="${(L + W - R) / 2}" y="${H - 6}" text-anchor="middle">${esc(xLabel)}</text><text x="${L - 6}" y="${T - 4}" text-anchor="end">${esc(yUnit)}</text>`;
+  for (const b of bounds || []) {
+    if (xs.length < 2 || b.bytes <= xs[0] || b.bytes >= xs[xs.length - 1]) continue;
+    const px = X(b.bytes);
+    s += `<line class="bline" x1="${px}" x2="${px}" y1="${T}" y2="${H - B}"/><text x="${px + 3}" y="${T + 10}">${esc(b.name)}</text>`;
+  }
+  for (const se of series) {
+    let dp = '', pen = false;
+    se.vals.forEach((v, k) => { if (v == null) { pen = false; return; } dp += (pen ? 'L' : 'M') + X(xs[k]).toFixed(1) + ',' + Y(v).toFixed(1); pen = true; });
+    s += `<path class="line" d="${dp}" stroke="${se.color}"><title>${esc(se.name)}</title></path>`;
+    se.vals.forEach((v, k) => { if (v != null) s += `<circle cx="${X(xs[k]).toFixed(1)}" cy="${Y(v).toFixed(1)}" r="2.3" fill="${se.color}"><title>${esc(se.name)}, ${fmtX(xs[k])}: ${esc(se.fmt(v))}</title></circle>`; });
+  }
+  s += '</svg>';
+  const keys = series.map(se => `<span><i style="background:${se.color}"></i>${esc(se.name)}</span>`).join('');
+  return `<div class="chart"><h3>${esc(title)}</h3><p>${esc(sub)}</p>${s}<div class="keys">${keys}</div></div>`;
+}
+function renderSlices(d) {
+  const m = measureById(S.measure);
+  const cmap = CMAPS[S.cmap] || CMAPS.viridis;
+  const pick = n => { const step = Math.ceil(n / 8), out = []; for (let i = 0; i < n; i++) if (i % step === 0 || i === n - 1) out.push(i); return out; };
+  const colorAt = (k, n) => rgb(cmap(n < 2 ? 0.5 : 0.1 + 0.8 * k / (n - 1)));
+  const fmtV = v => d.change ? fmtDelta(v) : fmtMeasure(m, v, d.unit);
+  const fmtY = v => d.change ? fmtDelta(v) : valueIn(m, v, d.unit);
+  const yUnit = d.change ? '%' : d.unit[0];
+  const fi = pick(d.xs.length), rj = pick(d.ys.length);
+  const subFor = a => SLICE_NOTES[a.id] || '';
+  $('#slices').innerHTML =
+    lineChart({ title: 'Across ' + d.yAxis.label.toLowerCase() + 's', sub: 'One line per ' + d.xAxis.label.toLowerCase() + '. ' + subFor(d.yAxis),
+      xs: d.ys, xLabel: d.yAxis.label, fmtX: d.yAxis.tick, yUnit, fmtY, log: d.log, change: d.change, div: d.unit[1],
+      series: fi.map((i, k) => ({ name: d.xAxis.tick(d.xs[i]), color: colorAt(k, fi.length), vals: d.z[i], fmt: fmtV })) }) +
+    lineChart({ title: 'Across ' + d.xAxis.label.toLowerCase() + 's', sub: 'One line per ' + d.yAxis.label.toLowerCase() + '. ' + subFor(d.xAxis),
+      xs: d.xs, xLabel: d.xAxis.label, fmtX: d.xAxis.tick, yUnit, fmtY, log: d.log, change: d.change, bounds: d.bounds, div: d.unit[1],
+      series: rj.map((j, k) => ({ name: d.yAxis.tick(d.ys[j]), color: colorAt(k, rj.length), vals: d.xs.map((_, i) => d.z[i][j]), fmt: fmtV })) });
+}
+
+/* What each axis is worth looking for, shown under its slice chart. */
+const SLICE_NOTES = {
+  record: 'Steep rises at small records mean per-call overhead dominates.',
+  file: 'Dashed lines mark this machine\u2019s cache and memory limits.',
+  workers: 'Where a line flattens, the storage stack, not the benchmark, is the limit.',
+};
+
+/* ---------- where the time goes ----------
+   The view that justifies the tool. Every request is DNS, connect, TLS,
+   sending, waiting for the first byte, then reading the body -- plus
+   whatever the client itself spent off the wire, which against a fast
+   endpoint is often the largest slice of all. This shows the split for
+   each cell so the reason a number is what it is becomes visible rather
+   than inferred. */
+/* nodeBar draws how a cell's work divided between machines. A cluster whose
+   total came mostly from one node is not showing an endpoint's ceiling, and
+   a stacked bar makes that obvious at a glance where a column of numbers
+   does not. */
+function nodeBar(c, cmap) {
+  const ns = c.nodes || [];
+  if (ns.length < 2) return '';
+  const total = ns.reduce((t, n) => t + (n.bytes || n.ops || 0), 0) || 1;
+  const parts = ns.map((n, i) => {
+    const share = (n.bytes || n.ops || 0) / total;
+    const col = rgb(cmap(0.1 + 0.8 * i / Math.max(1, ns.length - 1)));
+    return `<span class="nodeshare" title="${esc(n.name)}: ${fmtPct(share * 100)} of this cell"><i style="background:${col}"></i>${esc(n.name)} ${fmtPct(share * 100)}</span>`;
+  });
+  return parts.join(' ');
+}
+const PHASES = [
+  ['dns', 'DNS'], ['connect', 'Connect'], ['tls', 'TLS'],
+  ['write', 'Send request'], ['ttfb', 'Wait for first byte'], ['body', 'Read body'],
+  ['client', 'In the client'],
+];
+function renderWorkers() {
+  const r = run();
+  const el = $('#workers');
+  const cells = (r.cells || []).filter(c => c.op === S.test && c.phases);
+  if (!cells.length) {
+    el.innerHTML = '<p>No phase timings for this operation.</p>';
+    return;
+  }
+  const cmap = CMAPS[S.cmap] || CMAPS.viridis;
+  const colorOf = i => rgb(cmap(0.08 + 0.84 * i / Math.max(1, PHASES.length - 1)));
+  const R = MEASURES[0];
+
+  // A cluster run gets one more column: who did the work. An aggregate
+  // that came mostly from one machine is not an endpoint's ceiling.
+  const clustered = cells.some(c => (c.nodes || []).length > 1);
+  const cols = clustered ? 9 : 8;
+  let h = `<table class="workers${clustered ? ' cluster' : ''}"><thead><tr>`
+    + '<th scope="col">Object</th><th scope="col">Parts</th><th scope="col">Conc</th>'
+    + '<th scope="col">Throughput</th><th scope="col">TTFB p50</th><th scope="col">TTFB p99</th>'
+    + '<th scope="col">Where the time goes</th><th scope="col">Reuse</th>'
+    + (clustered ? '<th scope="col">Per node</th>' : '') + '</tr></thead><tbody>';
+  for (const c of cells) {
+    const total = PHASES.reduce((t, [k]) => t + (c.phases[k] ? c.phases[k].share : 0), 0) || 1;
+    const W = 220, H = 16;
+    let bar = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Phase breakdown">`;
+    let x = 0;
+    PHASES.forEach(([k, name], i) => {
+      const ph = c.phases[k];
+      if (!ph || ph.share <= 0) return;
+      const w = W * ph.share / total;
+      bar += `<rect x="${x.toFixed(1)}" y="0" width="${Math.max(0.6, w).toFixed(1)}" height="${H}" fill="${colorOf(i)}">`
+        + `<title>${name}: ${fmtPct(ph.share * 100)} of the request, ${fmtNs(ph.mean_ns)} on average</title></rect>`;
+      x += w;
+    });
+    bar += '</svg>';
+    h += `<tr><td class="n">${fmtBytes(c.object_size)}</td><td class="n">${c.part_size ? fmtBytes(c.part_size) : '\u2013'}</td>`
+      + `<td class="n">${c.concurrency}</td><td class="n">${fmtMeasure(R, c.bytes_per_sec)}</td>`
+      + `<td class="n">${c.ttfb ? fmtNs(c.ttfb.p50_ns) : '\u2013'}</td>`
+      + `<td class="n">${c.ttfb ? fmtNs(c.ttfb.p99_ns) : '\u2013'}</td>`
+      + `<td>${bar}</td><td class="n">${fmtPct(c.reuse_ratio * 100)}</td>`
+      + (clustered ? `<td>${nodeBar(c, cmap)}</td>` : '') + '</tr>';
+    for (const w of c.warnings || []) h += `<tr><td colspan="${cols}" class="warn"><span>${esc(w)}</span></td></tr>`;
+  }
+  h += '</tbody></table>';
+  const keys = PHASES.map(([k, name], i) =>
+    `<span><i style="background:${colorOf(i)}"></i>${name}</span>`).join('');
+  h += `<div class="below"><span class="legend">${keys}</span></div>`;
+  const moving = ['put', 'multipart'].includes(S.test) ? '"send request"' : '"read body"';
+  h += `<div class="below"><span>Payload crosses the wire during ${moving} for this operation; "wait for first byte" is the endpoint thinking. A bar dominated by the wait is latency-bound, and more concurrency will raise aggregate throughput. One dominated by the payload is bandwidth-bound, and wants larger objects or parts instead. Any visible connect or TLS means connections are not being reused, so much of what is measured is setup rather than storage. "In the client" is everything that never reached the network &mdash; signing, marshalling, waiting for a connection from the pool, sleeping between retries; where it is large, the endpoint is faster than these numbers make it look.</span></div>`;
+  el.innerHTML = h;
+}
+
+/* ---------- change summary ---------- */
+function renderCompareLine(d) {
+  const el = $('#compareLine');
+  if (!d || !d.change) { el.hidden = true; return; }
+  const m = measureById(S.measure);
+  const th = 5;
+  let worse = 0, better = 0, n = 0, logSum = 0;
+  d.xs.forEach((_, i) => d.ys.forEach((_, j) => {
+    const v = d.z[i][j];
+    if (v == null || d.short(i, j)) return;
+    n++;
+    logSum += Math.log(1 + v / 100);
+    const good = m.better === 'low' ? -v : v;
+    if (good <= -th) worse++; else if (good >= th) better++;
+  }));
+  const gm = n ? (Math.exp(logSum / n) - 1) * 100 : 0;
+  el.innerHTML = `Against <strong>${esc(runLabel(baseRun()))}</strong>: ${worse} of ${n} reliable cells got worse by ${th}% or more and ${better} got better. Typical change <strong>${fmtDelta(gm)}</strong> (geometric mean).`;
+  el.hidden = false;
+}
+
+/* ---------- chrome ---------- */
+function runLabel(r) {
+  if (r.label) return r.label;
+  const t = new Date(r.started);
+  return ((r.host && r.host.hostname) ? r.host.hostname + ', ' : '') + (isNaN(t) ? r.run_id : t.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }));
+}
+function titleOf(r) {
+  const e = r.endpoint || {};
+  if (r.label) return r.label;
+  return (e.bucket ? e.bucket + ' at ' : '') + hostOf(e.endpoint || 'an endpoint');
+}
+function hostOf(u) {
+  const s = String(u).replace(/^https?:\/\//, '');
+  const i = s.indexOf('/');
+  return i < 0 ? s : s.slice(0, i);
+}
+function subject(r) {
+  const e = r.endpoint || {}, c = r.config || {};
+  const span = (v, one, many) => !v || !v.length ? '' :
+    v.length > 1 ? `${fmtBytes(v[0])} to ${fmtBytes(v[v.length - 1])} ${many}` : `${fmtBytes(v[0])} ${one}`;
+  let s = `${e.flavour || 'S3 endpoint'} at ${hostOf(e.endpoint || '')}`;
+  if (e.path_style) s += ', path-style';
+  s += e.tls ? `, ${e.tls_version || 'TLS'}` : ', plain HTTP';
+  s += '.';
+  const ops = (r.ops || []).map(o => OP_NAME[o] || o).join(', ');
+  if (ops) s += ` ${ops}.`;
+  const sizes = span(c.object_sizes, 'objects', 'objects');
+  if (sizes) s += ` ${sizes}`;
+  const conc = c.concurrency || [];
+  if (conc.length > 1) s += `, ${conc[0]} to ${conc[conc.length - 1]} concurrent`;
+  else if (conc.length) s += `, ${conc[0]} concurrent`;
+  s += '.';
+  if ((r.nodes || []).length) s += ` ${r.nodes.length} client node${r.nodes.length === 1 ? '' : 's'}.`;
+  const d = new Date(r.started);
+  if (!isNaN(d)) s += ` Measured ${d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })} from ${(r.host && r.host.hostname) || 'an unnamed host'}.`;
+  return s;
+}
+function renderHeader() {
+  const r = run();
+  $('#title').textContent = titleOf(r);
+  document.title = titleOf(r) + ': hector';
+  $('#subject').textContent = subject(r);
+  const opts = RUNS.map((x, i) => `<option value="${i}">${esc(runLabel(x))}</option>`).join('');
+  $('#runSel').innerHTML = opts; $('#runSel').value = String(S.run);
+  $('#baseSel').innerHTML = opts; $('#baseSel').value = String(S.base);
+  const multi = RUNS.length > 1;
+  $('#runPick').hidden = !multi;
+  $('#basePick').hidden = !multi || S.mode !== 'change';
+  $('#modeSeg').hidden = !multi;
+  for (const b of document.querySelectorAll('#modeSeg button')) b.setAttribute('aria-pressed', String(b.dataset.mode === S.mode));
+  $('#addBtn').textContent = multi ? 'Add another result' : 'Add a result to compare';
+}
+function sparkPath(r, op) {
+  const cells = (r.cells || []).filter(c => c.op === op);
+  const ax = (runAxes(r, op)[0] || { id: 'conc' }).id;
+  const xs = [...new Set(cells.map(AXES[ax].of))].filter(v => v > 0).sort((a, b) => a - b);
+  const ys = xs.map(x => Math.max(...cells.filter(c => AXES[ax].of(c) === x).map(c => c.bytes_per_sec)));
+  const hi = Math.max(...ys);
+  if (!xs.length || !(hi > 0)) return '';
+  return ys.map((v, i) => (i ? 'L' : 'M') + (xs.length < 2 ? 50 : i / (xs.length - 1) * 100).toFixed(1) + ',' + (15 - 13 * v / hi).toFixed(1)).join('');
+}
+function renderRail() {
+  const r = run();
+  const tests = testsOf(r);
+  const list = $('#tests');
+  const grided = hasGrid(r);
+  if (!tests.length) { list.innerHTML = ''; return; }
+  // Which operation is selected matters even when there is nothing to plot
+  // a surface from. A profile of one size at one concurrency still has a
+  // phase breakdown, and that is the view most worth reaching for when a
+  // number looks wrong -- so the rail stays a set of buttons and only the
+  // axis controls go away.
+  if (!S.test || !tests.some(t => t.key === S.test)) S.test = tests[0].key;
+  $('#controls').hidden = !grided;
+  const cm = changeMode();
+  const m0 = measuresFor(r)[0];
+  list.innerHTML = tests.map(t => {
+    let side;
+    if (cm) {
+      const d = changeGrid(baseRun(), r, t.key, m0);
+      let ls = 0, n = 0;
+      d.z.forEach(row => row.forEach(v => { if (v != null) { ls += Math.log(1 + v / 100); n++; } }));
+      side = n ? fmtDelta((Math.exp(ls / n) - 1) * 100) : '–';
+    } else {
+      // Through the measure rather than straight off the cell, so the
+      // operations that move no payload show a dash instead of 0 B/s.
+      const vs = r.cells.filter(c => c.op === t.key).map(c => m0.get(c)).filter(v => v != null);
+      side = vs.length ? fmtMeasure(m0, Math.max(...vs)) : '–';
+    }
+    return `<li><button type="button" data-test="${esc(t.key)}" aria-pressed="${t.key === S.test}"><span class="name">${esc(t.name)}</span><span class="peak">${side}</span>` +
+      `<svg viewBox="0 0 100 16" preserveAspectRatio="none" aria-hidden="true"><path d="${sparkPath(r, t.key)}"/></svg></button></li>`;
+  }).join('');
+  list.title = cm ? 'Typical change per operation' : 'Peak throughput for each operation; the line follows the widest axis';
+}
+/* syncAxes keeps the chosen pair of axes valid for the operation on
+   screen. Part size only varies for multipart uploads, so which axes exist
+   depends on which operation is selected. */
+function syncAxes() {
+  const r = run();
+  const ids = runAxes(r, S.test).map(a => a.id);
+  if (S.axesFor !== S.test) {
+    // A new operation gets the default pair for its own axes.
+    S.axesFor = S.test;
+    S.tpX = null;
+  }
+  if (ids.length < 2) {
+    S.tpX = ids[0] || 'size';
+    S.tpY = null;
+    S.tpSlice = null;
+    return;
+  }
+  if (S.tpX == null || !ids.includes(S.tpX) || !ids.includes(S.tpY) || S.tpX === S.tpY) {
+    // Concurrency first: "how far does this scale" is why the profile was
+    // run. Part size next, because it is the knob people get wrong.
+    const prefer = ['conc', 'part', 'size'];
+    const order = prefer.filter(id => ids.includes(id));
+    S.tpX = order[0];
+    S.tpY = order[1];
+    S.tpSlice = null;
+  }
+  const rest = AXIS_IDS.find(id => id !== S.tpX && id !== S.tpY);
+  const cells = (r.cells || []).filter(c => c.op === S.test);
+  const vals = [...new Set(cells.map(AXES[rest].of))].filter(v => v > 0).sort((a, b) => a - b);
+  S.tpSlice = vals.length > 1 ? (vals.includes(S.tpSlice) ? S.tpSlice : vals[vals.length - 1]) : null;
+}
+function renderControls() {
+  const r = run();
+  const rows = (r.cells || []).filter(c => c.op === S.test);
+  const avail = MEASURES.filter(m => rows.some(c => { const v = m.get(c); return v != null && isFinite(v); }));
+  if (!avail.some(m => m.id === S.measure)) S.measure = avail.length ? avail[0].id : 'tp';
+  $('#measureSel').innerHTML = avail.map(m => `<option value="${m.id}">${esc(m.label)}</option>`).join('');
+  $('#measureSel').value = S.measure;
+  $('#scaleSel').value = S.scale;
+  $('#cmapSel').value = S.cmap;
+
+  const pickable = canGrid(r, S.test) ? runAxes(r, S.test).map(a => a.id) : [];
+  const show = pickable.length > 2; // only worth choosing when there is a choice
+  $('#axisXPick').hidden = !show;
+  $('#axisYPick').hidden = !show;
+  if (show) {
+    // Both selects list every axis: choosing the one the other is already
+    // using swaps them, which is what someone means by it.
+    const opts = sel => pickable
+      .map(id => `<option value="${id}"${id === sel ? ' selected' : ''}>${esc(axisOf(r, id).label)}</option>`).join('');
+    $('#axisXSel').innerHTML = opts(S.tpX);
+    $('#axisYSel').innerHTML = opts(S.tpY);
+  }
+  const sliceId = AXIS_IDS.find(id => id !== S.tpX && id !== S.tpY);
+  const vals = sliceId
+    ? [...new Set(rows.map(AXES[sliceId].of))].filter(v => v > 0).sort((a, b) => a - b) : [];
+  $('#slicePick').hidden = vals.length < 2;
+  if (vals.length > 1) {
+    const a = axisOf(r, sliceId);
+    $('#sliceSel').innerHTML = vals.map(v => `<option value="${v}"${v === S.tpSlice ? ' selected' : ''}>${esc(a.fmt(v))}</option>`).join('');
+  }
+}
+function renderNotes() {
+  const r = run();
+  const items = (r.findings || []).map(f => `<li class="${esc(f.severity)}"><h3>${f.severity === 'warning' ? '<span class="sev">Warning: </span>' : f.severity === 'notice' ? '<span class="sev">Note: </span>' : ''}${esc(f.title)}</h3><p>${esc(f.detail)}</p></li>`);
+  for (const w of r.warnings || []) items.push(`<li class="notice"><h3>${esc(w)}</h3></li>`);
+  $('#findings').innerHTML = items.join('') || '<li><p>No findings for this run.</p></li>';
+  const h = r.host || {}, e = r.endpoint || {}, c = r.config || {}, tot = r.totals || {};
+  const list = (v, f) => (v || []).map(f).join(', ');
+  const rows = [
+    ['Endpoint', e.endpoint],
+    ['Bucket', [e.bucket, e.region, e.path_style ? 'path-style' : 'virtual-host style'].filter(Boolean).join(', ')],
+    ['Implementation', [e.flavour, e.server].filter(Boolean).join(' / ')],
+    ['Transport', [e.http_version, e.tls ? (e.tls_version || 'TLS') : 'plain HTTP', e.tls_cipher].filter(Boolean).join(', ')],
+    ['Resolves to', (e.resolved_ips || []).join(', ')],
+    ['Latency floor', e.rtt_ns ? `${fmtNs(e.rtt_ns)} for a bodyless round trip` : ''],
+    ['Client', [e.client === 'sdk' ? 'AWS SDK' : 'direct HTTP',
+      `${c.max_idle_conns_per_host} idle connections per host`,
+      c.disable_keep_alives ? 'keep-alive off' : '',
+      c.max_attempts > 1 ? `up to ${c.max_attempts} attempts` : 'no retries',
+      c.sign_payload ? 'signed payloads' : ''].filter(Boolean).join(', ')],
+    ['Ran from', [h.hostname, h.os + '-' + h.arch, `${h.logical_cpus} CPU`,
+      h.mem_bytes ? fmtBytes(h.mem_bytes) + ' RAM' : '',
+      h.max_open_files ? `${h.max_open_files} open files allowed` : ''].filter(Boolean).join(', ')],
+    // In a cluster the machine that started the run did none of the work,
+    // so the nodes that did are named, with the clock offset that decides
+    // whether their measurement windows really lined up.
+    ['Client nodes', list(r.nodes, n => `${n.name} (${n.platform}${n.cpus ? ', ' + n.cpus + ' CPU' : ''}${
+      Math.abs(n.clock_skew_ns || 0) > 1e6 ? ', clock ' + fmtNs(Math.abs(n.clock_skew_ns)) + ' off' : ''})`)],
+    ['Data', r.pattern_description],
+    ['Work', c.duration ? `${fmtNs(c.duration)} per cell` : `${c.objects_per_worker} objects per worker, ${c.warmup_ops || 0} warmup`],
+    ['Totals', `${tot.ops || 0} operations, ${tot.requests || 0} requests, ${fmtBytes(tot.bytes || 0)} moved`
+      + (tot.errors ? `, ${tot.errors} failed` : '') + (tot.throttled ? `, ${tot.throttled} throttled` : '')
+      + `, ${fmtPct((tot.reuse_ratio || 0) * 100)} connection reuse`],
+  ];
+  $('#method').innerHTML = rows.filter(x => x[1]).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('') +
+    `<dt>Command</dt><dd><code>${esc(c.command_line || '')}</code></dd>`;
+  const tool = r.tool || {};
+  $('#footer').textContent = `${tool.name || 'hector'} ${tool.version || ''}. Run ${r.run_id}.`;
+}
+function renderLegend(d) {
+  const el = $('#legend');
+  const cv = document.createElement('canvas');
+  cv.width = 160; cv.height = 10;
+  cv.setAttribute('aria-hidden', 'true');
+  const g = cv.getContext('2d');
+  for (let x = 0; x < 160; x++) {
+    const t = x / 159;
+    const v = d.change ? -d.span + 2 * d.span * t : d.log ? Math.exp(Math.log(d.lo) + t * (Math.log(d.hi) - Math.log(d.lo))) : d.hi * t;
+    g.fillStyle = rgb(d.color(v));
+    g.fillRect(x, 0, 1, 10);
+  }
+  el.textContent = '';
+  if (!isFinite(d.hi)) return;
+  const lo = d.change ? fmtDelta(-d.span) : d.tickLabel(d.log ? d.lo : 0);
+  const hi = d.change ? fmtDelta(d.span) : d.tickLabel(d.hi) + ' ' + d.unit[0];
+  const key = document.createElement('span');
+  key.innerHTML = '<span class="hatchkey"></span> too short to trust';
+  el.append(lo, cv, hi, key);
+}
+function selectView(v, silent) {
+  S.view = v;
+  for (const b of document.querySelectorAll('[role="tab"]')) {
+    const on = b.dataset.view === v;
+    b.setAttribute('aria-selected', String(on));
+    b.tabIndex = on ? 0 : -1;
+    $('#view-' + b.dataset.view).hidden = !on;
+  }
+  if (!silent) renderView();
+}
+function renderView() {
+  const r = run();
+  syncAxes();
+  // The phase view works from a single cell, so it is always available;
+  // the surface needs two axes that actually vary.
+  const grided = canGrid(r, S.test);
+  for (const v of ['surface', 'heatmap', 'slices']) $('#tab-' + v).hidden = !grided;
+  $('#tab-workers').hidden = !(r.cells || []).length;
+  if (!grided) S.view = 'workers';
+  selectView(S.view, true);
+  if (!grided) { $('#caption').textContent = ''; renderCompareLine(null); renderWorkers(); return; }
+  const d = viewData();
+  const m = measureById(S.measure);
+  const at = d.slice != null ? ` at ${axisOf(r, d.sliceId).fmt(d.slice)}` : '';
+  $('#caption').textContent = `${metaOf(S.test).name}: ${d.change ? 'change in ' : ''}${m.label.toLowerCase()}${at}`;
+  $('#surface').setAttribute('aria-label', `${metaOf(S.test).name}, ${m.label.toLowerCase()} by ${d.xAxis.label.toLowerCase()} and ${d.yAxis.label.toLowerCase()}${at}, drawn as a 3D surface. The heatmap view lists the same values as a table.`);
+  if (S.pinned && !(d.z[S.pinned.i] && d.z[S.pinned.i][S.pinned.j] != null)) S.pinned = null;
+  renderCompareLine(d);
+  surface.set(d);
+  renderLegend(d);
+  if (S.view === 'heatmap') renderHeatmap(d);
+  else if (S.view === 'slices') renderSlices(d);
+  else if (S.view === 'workers') renderWorkers();
+  else requestAnimationFrame(() => surface.resize());
+}
+function renderAll() {
+  renderHeader();
+  // The rail chooses the operation, and which axes exist depends on it:
+  // part size varies only for multipart uploads. So the order matters.
+  renderRail();
+  syncAxes();
+  renderControls();
+  renderNotes();
+  renderView();
+}
+
+/* ---------- adding results ---------- */
+const status = msg => { $('#status').textContent = msg; };
+async function addFiles(files) {
+  let added = 0;
+  for (const f of files) {
+    try {
+      const obj = JSON.parse(await f.text());
+      const list = obj.schema === SCHEMA ? [obj] : (obj.runs || []).filter(x => x && x.schema === SCHEMA);
+      if (!list.length) { status(`${f.name} is not a hector result. Save one with --json or --out.`); continue; }
+      for (const x of list) { RUNS.push(x); added++; }
+    } catch (e) {
+      status(`${f.name} could not be read as JSON: ${e.message}`);
+    }
+  }
+  if (!added) return;
+  $('#workspace').hidden = false; $('#notes').hidden = false;
+  S.base = RUNS.length > added ? S.run : 0;
+  S.run = RUNS.length - 1;
+  S.mode = RUNS.length > 1 ? 'change' : 'value';
+  S.pinned = null; S.animate = true;
+  status(`Added ${added} result${added > 1 ? 's' : ''}.${RUNS.length > 1 ? ' Showing the change from the run you were viewing.' : ''}`);
+  renderAll();
+}
+
+/* ---------- wiring ---------- */
+const surface = new Surface($('#plot'));
+$('#tests').addEventListener('click', e => {
+  const b = e.target.closest('button[data-test]');
+  if (!b) return;
+  S.test = b.dataset.test; S.pinned = null; S.animate = true;
+  // Which axes exist depends on the operation -- part size varies only for
+  // multipart uploads -- so the controls are rebuilt, not just the view.
+  renderRail(); syncAxes(); renderControls(); renderView();
+});
+$('#viewbar').addEventListener('click', e => { const b = e.target.closest('[role="tab"]'); if (b) selectView(b.dataset.view); });
+$('#viewbar').addEventListener('keydown', e => {
+  if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+  const tabs = [...document.querySelectorAll('[role="tab"]')].filter(t => !t.hidden);
+  const i = tabs.indexOf(document.activeElement);
+  if (i < 0) return;
+  const n = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+  n.focus();
+  selectView(n.dataset.view);
+});
+$('#heatwrap').addEventListener('click', e => {
+  const td = e.target.closest('td[data-i]');
+  if (!td) return;
+  S.pinned = { i: +td.dataset.i, j: +td.dataset.j };
+  selectView('surface');
+});
+$('#measureSel').addEventListener('change', e => { S.measure = e.target.value; S.pinned = null; renderView(); });
+$('#scaleSel').addEventListener('change', e => { S.scale = e.target.value; renderView(); });
+$('#cmapSel').addEventListener('change', e => { S.cmap = e.target.value; renderView(); });
+$('#axisXSel').addEventListener('change', e => {
+  if (e.target.value === S.tpY) S.tpY = S.tpX; // swap rather than collapse
+  S.tpX = e.target.value; S.pinned = null; renderAll();
+});
+$('#axisYSel').addEventListener('change', e => {
+  if (e.target.value === S.tpX) S.tpX = S.tpY;
+  S.tpY = e.target.value; S.pinned = null; renderAll();
+});
+$('#sliceSel').addEventListener('change', e => { S.tpSlice = +e.target.value; S.pinned = null; renderView(); });
+$('#runSel').addEventListener('change', e => { S.run = +e.target.value; S.pinned = null; renderAll(); });
+$('#baseSel').addEventListener('change', e => { S.base = +e.target.value; renderAll(); });
+$('#modeSeg').addEventListener('click', e => { const b = e.target.closest('button[data-mode]'); if (b) { S.mode = b.dataset.mode; S.pinned = null; renderAll(); } });
+$('#addBtn').addEventListener('click', () => $('#fileIn').click());
+$('#fileIn').addEventListener('change', e => { addFiles([...e.target.files]); e.target.value = ''; });
+window.addEventListener('dragover', e => e.preventDefault());
+window.addEventListener('drop', e => { e.preventDefault(); if (e.dataTransfer && e.dataTransfer.files.length) addFiles([...e.dataTransfer.files]); });
+if (window.matchMedia) matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => RUNS.length && renderView());
+new MutationObserver(() => RUNS.length && renderView()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+
+if (RUNS.length) {
+  renderAll();
+} else {
+  $('#workspace').hidden = true; $('#notes').hidden = true;
+  $('#subject').textContent = 'No results are embedded in this page. Add a hector result (saved with --json or --out) to view it.';
+}
+})();
+</script>
+</body>
+</html>
