@@ -114,6 +114,9 @@ table.workers { border-collapse: collapse; width: 100%; font-size: 14px; margin-
 .workers td.n { font-family: var(--font-tech); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .workers td.warn { font-size: 13px; padding-top: 0; }
 .workers td.pernode { padding-top: 0; font-size: 13px; display: flex; flex-wrap: wrap; gap: 4px 18px; }
+#slicePicks { display: flex; flex-direction: column; gap: 6px; }
+#slicePicks label { display: block; }
+#slicePicks .axname { opacity: .72; }
 .nodeshare { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .nodeshare i { width: 9px; height: 9px; border-radius: 2px; flex: none; }
 .workers .dim { color: var(--ink-2); }
@@ -184,7 +187,7 @@ footer { padding: 0 28px 28px; color: var(--ink-2); font-size: 13px; }
       <label>Colours <select id="cmapSel"><option value="viridis">Viridis</option><option value="magma">Magma</option><option value="turbo">Turbo (high contrast)</option></select></label>
       <label id="axisXPick" hidden>Across <select id="axisXSel"></select></label>
       <label id="axisYPick" hidden>Into the page <select id="axisYSel"></select></label>
-      <label id="slicePick" hidden>At <select id="sliceSel"></select></label>
+      <div id="slicePicks" hidden></div>
     </div>
   </nav>
   <section class="stage">
@@ -389,7 +392,7 @@ const S = {
   pinned: null, animate: true,
   // Which two of file size, record size and worker count the surface uses,
   // and the value the third is held at.
-  tpX: null, tpY: null, tpSlice: null, axesFor: null,
+  tpX: null, tpY: null, holds: {}, axesFor: null,
 };
 const run = () => RUNS[S.run];
 const baseRun = () => RUNS[S.base];
@@ -404,8 +407,41 @@ const AXES = {
   size: { id: 'size', label: 'Object size', of: c => c.object_size, tick: fmtSize, fmt: v => fmtBytes(v) + ' objects' },
   part: { id: 'part', label: 'Part size', of: c => c.part_size || 0, tick: fmtSize, fmt: v => fmtBytes(v) + ' parts' },
   conc: { id: 'conc', label: 'Concurrency', of: c => c.concurrency, tick: v => String(v), fmt: v => v + ' concurrent' },
+  class: {
+    id: 'class', label: 'Storage class', cat: true,
+    of: c => c.storage_class || '',
+    tick: v => CLASS_SHORT[v] || v,
+    fmt: v => CLASS_SHORT[v] || v,
+  },
 };
-const AXIS_IDS = ['size', 'part', 'conc'];
+/* Storage classes are not numbers, so they need an order of their own.
+   Hottest to coldest is the one that means something; alphabetical would
+   open with DEEP_ARCHIVE. Anything unknown -- an endpoint's own tier --
+   sorts after the ones AWS defines, keeping the order it arrived in. */
+const CLASS_ORDER = ['STANDARD', 'EXPRESS_ONEZONE', 'REDUCED_REDUNDANCY',
+  'INTELLIGENT_TIERING', 'STANDARD_IA', 'ONEZONE_IA', 'GLACIER_IR',
+  'GLACIER', 'DEEP_ARCHIVE'];
+const CLASS_SHORT = {
+  INTELLIGENT_TIERING: 'INTELLIGENT', REDUCED_REDUNDANCY: 'REDUCED_RED',
+  EXPRESS_ONEZONE: 'EXPRESS_1Z',
+};
+function classRank(v) {
+  const i = CLASS_ORDER.indexOf(String(v).toUpperCase());
+  return i < 0 ? CLASS_ORDER.length : i;
+}
+const AXIS_IDS = ['size', 'part', 'conc', 'class'];
+
+/* The distinct values an axis takes across these cells, in the order the
+   axis wants them. */
+function axisValues(cells, id) {
+  const a = AXES[id];
+  const vals = [...new Set(cells.map(a.of))];
+  if (a.cat) {
+    return vals.filter(v => v !== '' && v != null)
+      .sort((x, y) => classRank(x) - classRank(y) || String(x).localeCompare(String(y)));
+  }
+  return vals.filter(v => v > 0).sort((x, y) => x - y);
+}
 function axisOf(r, id) { return AXES[id] || AXES.size; }
 
 /* The axes this run actually varies, widest first. Part size only varies
@@ -413,7 +449,7 @@ function axisOf(r, id) { return AXES[id] || AXES.size; }
 function runAxes(r, op) {
   const cells = (r.cells || []).filter(c => !op || c.op === op);
   return AXIS_IDS
-    .map(id => ({ id, values: [...new Set(cells.map(AXES[id].of))].filter(v => v > 0).sort((a, b) => a - b) }))
+    .map(id => ({ id, values: axisValues(cells, id) }))
     .filter(a => a.values.length > 1)
     .sort((a, b) => b.values.length - a.values.length);
 }
@@ -421,17 +457,22 @@ function canGrid(r, op) { return runAxes(r, op).length >= 2; }
 function hasGrid(r) { return canGrid(r, S.test) || canGrid(r, null); }
 
 /* ---------- grids ---------- */
-/* One plane of the profile: an operation, two chosen axes, and the third
-   axis held at one value. */
-function grid(r, op, m, xId, yId, slice) {
+/* One plane of the profile: an operation, two chosen axes, and every other
+   axis held at one value. There can be more than one held axis -- a profile
+   that sweeps size, concurrency and storage class has two -- so the holds
+   are a map rather than the single value this once was. */
+function grid(r, op, m, xId, yId, holds) {
   const ax = axisOf(r, xId), ay = axisOf(r, yId);
-  const sliceId = AXIS_IDS.find(id => id !== xId && id !== yId);
+  const heldIds = AXIS_IDS.filter(id => id !== xId && id !== yId);
   const all = (r.cells || []).filter(c => c.op === op);
-  const use = slice == null ? all : all.filter(c => AXES[sliceId].of(c) === slice);
-  const xs = [...new Set(use.map(ax.of))].filter(v => v > 0).sort((a, b) => a - b);
-  const ys = [...new Set(use.map(ay.of))].filter(v => v > 0).sort((a, b) => a - b);
-  const idx = new Map(use.map(c => [ax.of(c) + ':' + ay.of(c), c]));
-  const cell = (i, j) => idx.get(xs[i] + ':' + ys[j]);
+  const use = all.filter(c => heldIds.every(id => {
+    const want = holds && holds[id];
+    return want == null || AXES[id].of(c) === want;
+  }));
+  const xs = axisValues(use, xId);
+  const ys = axisValues(use, yId);
+  const idx = new Map(use.map(c => [ax.of(c) + '\u0000' + ay.of(c), c]));
+  const cell = (i, j) => idx.get(xs[i] + '\u0000' + ys[j]);
   const z = xs.map((x, i) => ys.map((y, j) => {
     const c = cell(i, j);
     if (!c) return null;
@@ -439,14 +480,26 @@ function grid(r, op, m, xId, yId, slice) {
     return v == null || !isFinite(v) ? null : v;
   }));
   const short = (i, j) => { const c = cell(i, j); return !!(c && c.short); };
-  return { xs, ys, z, cell, short, xAxis: ax, yAxis: ay, sliceId, slice };
+  return { xs, ys, z, cell, short, xAxis: ax, yAxis: ay, heldIds, holds: holds || {} };
 }
-function gridFor(r, op, m) { return grid(r, op, m, S.tpX, S.tpY, S.tpSlice); }
+function gridFor(r, op, m) { return grid(r, op, m, S.tpX, S.tpY, S.holds); }
+
+/* The held axes that actually vary, as "at 16 concurrent, STANDARD_IA". */
+function holdLabel(r, d) {
+  if (!d || !d.heldIds) return '';
+  const parts = d.heldIds
+    .filter(id => d.holds[id] != null)
+    .map(id => axisOf(r, id).fmt(d.holds[id]));
+  return parts.length ? ' at ' + parts.join(', ') : '';
+}
 
 function changeGrid(b, a, test, m) {
   const gb = gridFor(b, test, m), ga = gridFor(a, test, m);
-  const xs = [...new Set([...ga.xs, ...gb.xs])].sort((p, q) => p - q);
-  const ys = [...new Set([...ga.ys, ...gb.ys])].sort((p, q) => p - q);
+  const ord = (a, b) => (typeof a === 'string' || typeof b === 'string')
+    ? classRank(a) - classRank(b) || String(a).localeCompare(String(b))
+    : a - b;
+  const xs = [...new Set([...ga.xs, ...gb.xs])].sort(ord);
+  const ys = [...new Set([...ga.ys, ...gb.ys])].sort(ord);
   const find = (g, f, r) => { const i = g.xs.indexOf(f), j = g.ys.indexOf(r); return i < 0 || j < 0 ? null : [i, j]; };
   const val = (g, f, r) => { const p = find(g, f, r); return p ? g.z[p[0]][p[1]] : null; };
   const cellOf = (g, f, r) => { const p = find(g, f, r); return p ? g.cell(p[0], p[1]) : null; };
@@ -457,7 +510,7 @@ function changeGrid(b, a, test, m) {
   const isShort = c => !!(c && c.short);
   return {
     xs, ys, z, change: true, xAxis: ga.xAxis, yAxis: ga.yAxis, tp: ga.tp,
-    sliceId: ga.sliceId, slice: ga.slice,
+    heldIds: ga.heldIds, holds: ga.holds,
     pair: (i, j) => ({ b: val(gb, xs[i], ys[j]), a: val(ga, xs[i], ys[j]) }),
     cell: (i, j) => cellOf(ga, xs[i], ys[j]),
     short: (i, j) => isShort(cellOf(ga, xs[i], ys[j])) || isShort(cellOf(gb, xs[i], ys[j])),
@@ -548,10 +601,19 @@ class Surface {
   set(d) {
     this.d = d;
     const nx = d.xs.length, ny = d.ys.length;
-    const lx = d.xs.map(Math.log2), ly = d.ys.map(Math.log2);
-    const map = (arr, i) => arr.length < 2 ? 0 : -1 + 2 * (arr[i] - arr[0]) / (arr[arr.length - 1] - arr[0]);
-    this.X = d.xs.map((_, i) => map(lx, i));
-    this.Y = d.ys.map((_, j) => map(ly, j));
+    // Sizes and concurrencies double, so they are placed by logarithm; a
+    // categorical axis -- storage class -- is placed by position, since
+    // there is no arithmetic to do on the name of a tier.
+    const even = n => (i) => n < 2 ? 0 : -1 + 2 * i / (n - 1);
+    const byLog = arr => {
+      const l = arr.map(Math.log2);
+      return i => arr.length < 2 ? 0 : -1 + 2 * (l[i] - l[0]) / (l[l.length - 1] - l[0]);
+    };
+    const fx = d.xAxis && d.xAxis.cat ? even(nx) : byLog(d.xs);
+    const fy = d.yAxis && d.yAxis.cat ? even(ny) : byLog(d.ys);
+    this.X = d.xs.map((_, i) => fx(i));
+    this.Y = d.ys.map((_, j) => fy(j));
+    const lx = d.xs.map(Math.log2);
     this.xOf = bytes => nx < 2 ? 0 : -1 + 2 * (Math.log2(bytes) - lx[0]) / (lx[nx - 1] - lx[0]);
     if (S.animate && !REDUCED) {
       S.animate = false;
@@ -688,7 +750,7 @@ class Surface {
         mean: vs.reduce((s, v) => s + v.v, 0) / vs.length, shade, short: q.some(([a, b]) => d.short(a, b)) });
     }
     const bounds = [];
-    for (const b of d.bounds) {
+    for (const b of (d.xAxis && d.xAxis.cat ? [] : d.bounds)) {
       if (nx < 2 || b.bytes <= d.xs[0] || b.bytes >= d.xs[nx - 1]) continue;
       const Xb = this.xOf(b.bytes);
       bounds.push({ name: b.name, bytes: b.bytes, Xb });
@@ -854,7 +916,8 @@ function renderReadout(p) {
     h += `<div class="v">${fmtMeasure(m, d.z[p.i][p.j])}</div>`;
     const c = d.cell(p.i, p.j);
     if (c) h += cellDetail(c, m);
-    if (d.slice != null) h += `<div class="m">at ${axisOf(run(), d.sliceId).fmt(d.slice)}</div>`;
+    const hl = holdLabel(run(), d);
+    if (hl) h += `<div class="m">${esc(hl.replace(/^ /, ''))}</div>`;
   }
   if (d.short(p.i, p.j)) h += `<div class="flag">Ran for under ${fmtNs((run().config || {}).min_reliable_duration || 1e5)}; read it as order-of-magnitude.</div>`;
   if (S.pinned) h += '<div class="hint">Pinned. Click the point again to release it.</div>';
@@ -863,6 +926,7 @@ function renderReadout(p) {
 /* What one cell says, for the pinned readout. */
 function cellDetail(c, m) {
   const out = [];
+  if (c.storage_class) out.push('Storage class ' + c.storage_class);
   if (m.id !== 'tp') out.push('Throughput ' + fmtMeasure(MEASURES[0], c.bytes_per_sec));
   out.push(`${c.ops} operations, ${c.requests} requests, ${fmtBytes(c.bytes)} moved`);
   if (c.ttfb) out.push(`First byte p50 ${fmtNs(c.ttfb.p50_ns)}, p99 ${fmtNs(c.ttfb.p99_ns)}`);
@@ -886,7 +950,7 @@ function renderHeatmap(d) {
   let h = `<table class="heat"><caption class="sr">${esc(metaOf(S.test).name)}: ${d.change ? 'change from baseline, percent' : esc(m.label + ', ' + d.unit[0])}</caption><thead><tr><th scope="col">${esc(d.xAxis.label)} \\ ${esc(d.yAxis.label.toLowerCase())}</th>`;
   for (const r of d.ys) h += `<th scope="col">${d.yAxis.tick(r)}</th>`;
   h += '</tr></thead><tbody>';
-  const bs = [...d.bounds].sort((a, b) => a.bytes - b.bytes);
+  const bs = (d.xAxis && d.xAxis.cat ? [] : [...d.bounds]).sort((a, b) => a.bytes - b.bytes);
   d.xs.forEach((f, i) => {
     for (const b of bs) if (i > 0 && b.bytes > d.xs[i - 1] && b.bytes <= f) {
       h += `<tr class="bnd"><td colspan="${d.ys.length + 1}">${esc(b.name)} ${fmtBytes(b.bytes)}${b.note ? ': ' + esc(b.note) : ''}</td></tr>`;
@@ -907,10 +971,20 @@ function renderHeatmap(d) {
 }
 
 /* ---------- slices ---------- */
-function lineChart({ title, sub, xs, series, xLabel, fmtX = fmtSize, yUnit, fmtY, bounds, log, change, div = 1 }) {
+function lineChart({ title, sub, xs, series, xLabel, fmtX = fmtSize, yUnit, fmtY, bounds, log, change, div = 1, cat = false }) {
   const W = 560, H = 290, L = 58, R = 16, T = 14, B = 42;
-  const lx = xs.map(Math.log2);
-  const X = v => xs.length < 2 ? (L + W - R) / 2 : L + (Math.log2(v) - lx[0]) / (lx[lx.length - 1] - lx[0]) * (W - L - R);
+  // Numeric axes are spaced by their logarithm, because sizes and
+  // concurrencies double. A categorical axis -- storage class -- has no
+  // arithmetic to do, so its points are spaced evenly by position.
+  const pos = new Map(xs.map((v, i) => [v, i]));
+  const lx = cat ? [] : xs.map(Math.log2);
+  const X = v => {
+    if (xs.length < 2) return (L + W - R) / 2;
+    const t = cat
+      ? (pos.get(v) || 0) / (xs.length - 1)
+      : (Math.log2(v) - lx[0]) / (lx[lx.length - 1] - lx[0]);
+    return L + t * (W - L - R);
+  };
   let lo = Infinity, hi = -Infinity;
   for (const s of series) for (const v of s.vals) if (v != null) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
   if (!isFinite(lo)) return '';
@@ -922,7 +996,7 @@ function lineChart({ title, sub, xs, series, xLabel, fmtX = fmtSize, yUnit, fmtY
   let lastX = -99;
   for (const x of xs) { const px = X(x); if (px - lastX < 30) continue; s += `<text x="${px}" y="${H - B + 16}" text-anchor="middle">${fmtX(x)}</text>`; lastX = px; }
   s += `<line class="axis" x1="${L}" x2="${W - R}" y1="${H - B}" y2="${H - B}"/><text x="${(L + W - R) / 2}" y="${H - 6}" text-anchor="middle">${esc(xLabel)}</text><text x="${L - 6}" y="${T - 4}" text-anchor="end">${esc(yUnit)}</text>`;
-  for (const b of bounds || []) {
+  for (const b of (cat ? [] : bounds || [])) {
     if (xs.length < 2 || b.bytes <= xs[0] || b.bytes >= xs[xs.length - 1]) continue;
     const px = X(b.bytes);
     s += `<line class="bline" x1="${px}" x2="${px}" y1="${T}" y2="${H - B}"/><text x="${px + 3}" y="${T + 10}">${esc(b.name)}</text>`;
@@ -949,10 +1023,10 @@ function renderSlices(d) {
   const subFor = a => SLICE_NOTES[a.id] || '';
   $('#slices').innerHTML =
     lineChart({ title: 'Across ' + d.yAxis.label.toLowerCase() + 's', sub: 'One line per ' + d.xAxis.label.toLowerCase() + '. ' + subFor(d.yAxis),
-      xs: d.ys, xLabel: d.yAxis.label, fmtX: d.yAxis.tick, yUnit, fmtY, log: d.log, change: d.change, div: d.unit[1],
+      xs: d.ys, xLabel: d.yAxis.label, fmtX: d.yAxis.tick, yUnit, fmtY, log: d.log, change: d.change, div: d.unit[1], cat: !!d.yAxis.cat,
       series: fi.map((i, k) => ({ name: d.xAxis.tick(d.xs[i]), color: colorAt(k, fi.length), vals: d.z[i], fmt: fmtV })) }) +
     lineChart({ title: 'Across ' + d.xAxis.label.toLowerCase() + 's', sub: 'One line per ' + d.yAxis.label.toLowerCase() + '. ' + subFor(d.xAxis),
-      xs: d.xs, xLabel: d.xAxis.label, fmtX: d.xAxis.tick, yUnit, fmtY, log: d.log, change: d.change, bounds: d.bounds, div: d.unit[1],
+      xs: d.xs, xLabel: d.xAxis.label, fmtX: d.xAxis.tick, yUnit, fmtY, log: d.log, change: d.change, bounds: d.bounds, div: d.unit[1], cat: !!d.xAxis.cat,
       series: rj.map((j, k) => ({ name: d.yAxis.tick(d.ys[j]), color: colorAt(k, rj.length), vals: d.xs.map((_, i) => d.z[i][j]), fmt: fmtV })) });
 }
 
@@ -1117,7 +1191,7 @@ function renderHeader() {
 function sparkPath(r, op) {
   const cells = (r.cells || []).filter(c => c.op === op);
   const ax = (runAxes(r, op)[0] || { id: 'conc' }).id;
-  const xs = [...new Set(cells.map(AXES[ax].of))].filter(v => v > 0).sort((a, b) => a - b);
+  const xs = axisValues(cells, ax);
   const ys = xs.map(x => Math.max(...cells.filter(c => AXES[ax].of(c) === x).map(c => c.bytes_per_sec)));
   const hi = Math.max(...ys);
   if (!xs.length || !(hi > 0)) return '';
@@ -1170,22 +1244,33 @@ function syncAxes() {
   if (ids.length < 2) {
     S.tpX = ids[0] || 'size';
     S.tpY = null;
-    S.tpSlice = null;
+    S.holds = {};
     return;
   }
   if (S.tpX == null || !ids.includes(S.tpX) || !ids.includes(S.tpY) || S.tpX === S.tpY) {
     // Concurrency first: "how far does this scale" is why the profile was
-    // run. Part size next, because it is the knob people get wrong.
-    const prefer = ['conc', 'part', 'size'];
+    // run. Part size next, because it is the knob people get wrong, then
+    // storage class, which is a comparison rather than a curve.
+    const prefer = ['conc', 'part', 'size', 'class'];
     const order = prefer.filter(id => ids.includes(id));
     S.tpX = order[0];
     S.tpY = order[1];
-    S.tpSlice = null;
+    S.holds = {};
   }
-  const rest = AXIS_IDS.find(id => id !== S.tpX && id !== S.tpY);
+  // Every axis not being plotted is held at one value, and there can be
+  // more than one of them.
   const cells = (r.cells || []).filter(c => c.op === S.test);
-  const vals = [...new Set(cells.map(AXES[rest].of))].filter(v => v > 0).sort((a, b) => a - b);
-  S.tpSlice = vals.length > 1 ? (vals.includes(S.tpSlice) ? S.tpSlice : vals[vals.length - 1]) : null;
+  const holds = {};
+  for (const id of AXIS_IDS) {
+    if (id === S.tpX || id === S.tpY) continue;
+    const vals = axisValues(cells, id);
+    if (vals.length < 2) continue;
+    const prev = S.holds ? S.holds[id] : null;
+    // Keep the chosen value where it still exists; otherwise the last,
+    // which for a numeric axis is the largest and for a tier is the coldest.
+    holds[id] = vals.includes(prev) ? prev : vals[vals.length - 1];
+  }
+  S.holds = holds;
 }
 function renderControls() {
   const r = run();
@@ -1209,13 +1294,27 @@ function renderControls() {
     $('#axisXSel').innerHTML = opts(S.tpX);
     $('#axisYSel').innerHTML = opts(S.tpY);
   }
-  const sliceId = AXIS_IDS.find(id => id !== S.tpX && id !== S.tpY);
-  const vals = sliceId
-    ? [...new Set(rows.map(AXES[sliceId].of))].filter(v => v > 0).sort((a, b) => a - b) : [];
-  $('#slicePick').hidden = vals.length < 2;
-  if (vals.length > 1) {
-    const a = axisOf(r, sliceId);
-    $('#sliceSel').innerHTML = vals.map(v => `<option value="${v}"${v === S.tpSlice ? ' selected' : ''}>${esc(a.fmt(v))}</option>`).join('');
+  // One "At" control per held axis, built fresh because which axes are
+  // held depends on which two are being plotted.
+  const held = Object.keys(S.holds || {});
+  const box = $('#slicePicks');
+  box.innerHTML = held.map(id => {
+    const a = axisOf(r, id);
+    const vals = axisValues(rows, id);
+    const opts = vals.map(v =>
+      `<option value="${esc(String(v))}"${v === S.holds[id] ? ' selected' : ''}>${esc(a.tick(v))}</option>`).join('');
+    return `<label>At <span class="axname">${esc(a.label.toLowerCase())}</span>` +
+      `<select data-hold="${esc(id)}">${opts}</select></label>`;
+  }).join('');
+  box.hidden = held.length === 0;
+  for (const sel of box.querySelectorAll('select')) {
+    sel.addEventListener('change', e => {
+      const id = e.target.dataset.hold;
+      const a = AXES[id];
+      S.holds[id] = a.cat ? e.target.value : +e.target.value;
+      S.pinned = null;
+      renderView();
+    });
   }
 }
 function renderNotes() {
@@ -1245,6 +1344,7 @@ function renderNotes() {
     // whether their measurement windows really lined up.
     ['Client nodes', list(r.nodes, n => `${n.name} (${n.platform}${n.cpus ? ', ' + n.cpus + ' CPU' : ''}${
       Math.abs(n.clock_skew_ns || 0) > 1e6 ? ', clock ' + fmtNs(Math.abs(n.clock_skew_ns)) + ' off' : ''})`)],
+    ['Storage classes', (c.storage_classes || []).join(', ')],
     ['Data', r.pattern_description],
     ['Work', c.duration ? `${fmtNs(c.duration)} per cell` : `${c.objects_per_worker} objects per worker, ${c.warmup_ops || 0} warmup`],
     ['Totals', `${tot.ops || 0} operations, ${tot.requests || 0} requests, ${fmtBytes(tot.bytes || 0)} moved`
@@ -1299,7 +1399,7 @@ function renderView() {
   if (!grided) { $('#caption').textContent = ''; renderCompareLine(null); renderWorkers(); return; }
   const d = viewData();
   const m = measureById(S.measure);
-  const at = d.slice != null ? ` at ${axisOf(r, d.sliceId).fmt(d.slice)}` : '';
+  const at = holdLabel(r, d);
   $('#caption').textContent = `${metaOf(S.test).name}: ${d.change ? 'change in ' : ''}${m.label.toLowerCase()}${at}`;
   $('#surface').setAttribute('aria-label', `${metaOf(S.test).name}, ${m.label.toLowerCase()} by ${d.xAxis.label.toLowerCase()} and ${d.yAxis.label.toLowerCase()}${at}, drawn as a 3D surface. The heatmap view lists the same values as a table.`);
   if (S.pinned && !(d.z[S.pinned.i] && d.z[S.pinned.i][S.pinned.j] != null)) S.pinned = null;
@@ -1383,7 +1483,6 @@ $('#axisYSel').addEventListener('change', e => {
   if (e.target.value === S.tpX) S.tpX = S.tpY;
   S.tpY = e.target.value; S.pinned = null; renderAll();
 });
-$('#sliceSel').addEventListener('change', e => { S.tpSlice = +e.target.value; S.pinned = null; renderView(); });
 $('#runSel').addEventListener('change', e => { S.run = +e.target.value; S.pinned = null; renderAll(); });
 $('#baseSel').addEventListener('change', e => { S.base = +e.target.value; renderAll(); });
 $('#modeSeg').addEventListener('click', e => { const b = e.target.closest('button[data-mode]'); if (b) { S.mode = b.dataset.mode; S.pinned = null; renderAll(); } });

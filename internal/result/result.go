@@ -53,6 +53,9 @@ type Cell struct {
 	ObjectSize  int64  `json:"object_size"`
 	PartSize    int64  `json:"part_size,omitempty"`
 	Concurrency int    `json:"concurrency"`
+	// StorageClass is empty when the profile did not ask for one, which
+	// means the bucket's default applied.
+	StorageClass string `json:"storage_class,omitempty"`
 
 	Ops       int64 `json:"ops"`
 	Bytes     int64 `json:"bytes"`

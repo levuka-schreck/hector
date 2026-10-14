@@ -87,9 +87,22 @@ func (t *Text) Begin(r *result.Result) {
 }
 
 func (t *Text) header() {
+	if t.showClass() {
+		fmt.Fprintf(t.W, "%-14s %-13s %9s %6s %10s %10s %9s %9s %6s %s\n",
+			"operation", "tier", "size", "conc", "throughput", "ops/s",
+			"ttfb p50", "ttfb p99", "reuse", "notes")
+		fmt.Fprintln(t.W, strings.Repeat("-", 114))
+		return
+	}
 	fmt.Fprintf(t.W, "%-14s %9s %6s %10s %10s %9s %9s %6s %s\n",
 		"operation", "size", "conc", "throughput", "ops/s", "ttfb p50", "ttfb p99", "reuse", "notes")
 	fmt.Fprintln(t.W, strings.Repeat("-", 100))
+}
+
+// showClass reports whether the tier is worth a column. One tier is already
+// named in the header, so repeating it on every row says nothing.
+func (t *Text) showClass() bool {
+	return t.Cfg != nil && len(t.Cfg.StorageClasses) > 1
 }
 
 // Cell prints one measured point as soon as it is done.
@@ -112,11 +125,19 @@ func (t *Text) Cell(c *result.Cell) {
 	if !movesData(c.Op) {
 		rate = "\u2013" // HEAD, DELETE and COPY move no payload
 	}
-	fmt.Fprintf(t.W, "%-14s %9s %6d %10s %10s %9s %9s %5.0f%% %s\n",
-		name, units.Short(c.ObjectSize), c.Concurrency,
-		rate, trim(c.OpsPerSec),
-		pct(c.TTFB, 50), pct(c.TTFB, 99), c.ReuseRatio*100,
-		strings.Join(notes, ", "))
+	if t.showClass() {
+		fmt.Fprintf(t.W, "%-14s %-13s %9s %6d %10s %10s %9s %9s %5.0f%% %s\n",
+			name, classLabel(c.StorageClass), units.Short(c.ObjectSize), c.Concurrency,
+			rate, trim(c.OpsPerSec),
+			pct(c.TTFB, 50), pct(c.TTFB, 99), c.ReuseRatio*100,
+			strings.Join(notes, ", "))
+	} else {
+		fmt.Fprintf(t.W, "%-14s %9s %6d %10s %10s %9s %9s %5.0f%% %s\n",
+			name, units.Short(c.ObjectSize), c.Concurrency,
+			rate, trim(c.OpsPerSec),
+			pct(c.TTFB, 50), pct(c.TTFB, 99), c.ReuseRatio*100,
+			strings.Join(notes, ", "))
+	}
 	// Per node, when there is more than one. A total that came mostly from
 	// one machine is not the endpoint's ceiling, and this is where that
 	// shows.
@@ -141,6 +162,19 @@ func (t *Text) Cell(c *result.Cell) {
 
 // clusterGrid says how much load the cluster produced in total, since the
 // concurrency column is what each node ran rather than the whole cluster.
+// classLabel shortens a tier for the table: the full names are long enough
+// to double the width of a row.
+func classLabel(class string) string {
+	if class == "" {
+		return "default"
+	}
+	return strings.NewReplacer(
+		"INTELLIGENT_TIERING", "INTELLIGENT",
+		"REDUCED_REDUNDANCY", "REDUCED_RED",
+		"EXPRESS_ONEZONE", "EXPRESS_1Z",
+	).Replace(class)
+}
+
 func clusterGrid(r *result.Result) string {
 	if len(r.Nodes) < 2 {
 		return ""
@@ -260,6 +294,9 @@ func gridLine(c *config.Config) string {
 	}
 	s := fmt.Sprintf("%s x %s x %s concurrent",
 		strings.Join(ops, "+"), sizes(c.ObjectSizes), ints(c.Concurrency))
+	if len(c.StorageClasses) > 0 {
+		s += " x " + strings.Join(c.StorageClasses, "+")
+	}
 	for _, op := range c.Ops {
 		if op == s3.OpMultipart && len(c.PartSizes) > 1 {
 			s += fmt.Sprintf(" x %s parts", sizes(c.PartSizes))

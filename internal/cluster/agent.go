@@ -176,7 +176,8 @@ func (a *Agent) profile() error {
 func (a *Agent) report(seq int, pt config.Point, cell *result.Cell, rep *bench.CellReport) {
 	msg := &Msg{
 		Kind: KindResult, Seq: seq, NodeIndex: a.Index, Report: rep,
-		Cell: &CellKey{Op: pt.Op, ObjectSize: pt.ObjectSize, PartSize: pt.PartSize, Concurrency: pt.Concurrency},
+		Cell: &CellKey{Op: pt.Op, ObjectSize: pt.ObjectSize, PartSize: pt.PartSize,
+			Concurrency: pt.Concurrency, StorageClass: pt.StorageClass},
 	}
 	if err := a.conn.Send(msg); err != nil {
 		a.logf("could not send results: %v", err)

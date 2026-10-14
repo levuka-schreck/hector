@@ -46,7 +46,7 @@ func TestSDKFullObjectLifecycle(t *testing.T) {
 	}
 
 	const size = 300 << 10
-	put := c.Put(ctx, "obj/one", size, body(t, size))
+	put := c.Put(ctx, "obj/one", size, body(t, size), s3.Opts{})
 	if put.Err != nil {
 		t.Fatalf("put: %v", put.Err)
 	}
@@ -82,7 +82,7 @@ func TestSDKFullObjectLifecycle(t *testing.T) {
 	if h := c.Head(ctx, "obj/one"); h.Err != nil {
 		t.Fatalf("head: %v", h.Err)
 	}
-	if cp := c.Copy(ctx, "obj/one", "obj/copy"); cp.Err != nil {
+	if cp := c.Copy(ctx, "obj/one", "obj/copy", s3.Opts{}); cp.Err != nil {
 		t.Fatalf("copy: %v", cp.Err)
 	}
 
@@ -122,7 +122,7 @@ func TestSDKAwkwardKeysRoundTrip(t *testing.T) {
 	}
 	const size = 4096
 	for _, k := range keys {
-		if put := c.Put(ctx, k, size, body(t, size)); put.Err != nil {
+		if put := c.Put(ctx, k, size, body(t, size), s3.Opts{}); put.Err != nil {
 			t.Fatalf("put %q: %v", k, put.Err)
 		}
 		if get := c.Get(ctx, k); get.Err != nil {
@@ -144,7 +144,7 @@ func TestSDKMultipartUpload(t *testing.T) {
 
 	const size = 18 << 20
 	const part = 5 << 20
-	res := c.MultipartPut(ctx, "big", size, part, 3, body(t, size))
+	res := c.MultipartPut(ctx, "big", size, part, 3, body(t, size), s3.Opts{})
 	if res.Err != nil {
 		t.Fatalf("multipart put: %v", res.Err)
 	}

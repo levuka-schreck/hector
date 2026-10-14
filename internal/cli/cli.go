@@ -48,7 +48,7 @@ type parser struct {
 	// The grid axes start with a default value. The first use of a flag
 	// replaces that default; later uses add to it, so --size 1m --size 8m
 	// sweeps both rather than sweeping the default as well.
-	opsSet, sizeSet, partSet, concSet bool
+	opsSet, sizeSet, partSet, concSet, classSet bool
 }
 
 // firstUse clears a default the first time its flag is given.
@@ -184,6 +184,11 @@ func (p *parser) one(name string, val func() (string, error), boolVal func() (bo
 		if v, err = val(); err == nil {
 			firstUse(&p.concSet, &c.Concurrency)
 			err = appendInts(&c.Concurrency, v)
+		}
+	case "storage-class", "class", "tier":
+		if v, err = val(); err == nil {
+			firstUse(&p.classSet, &c.StorageClasses)
+			err = appendStrings(&c.StorageClasses, v)
 		}
 	case "part-parallel":
 		if v, err = val(); err == nil {
@@ -357,6 +362,22 @@ func appendSizes(dst *[]int64, v string) error {
 	}
 	if len(got) == 0 {
 		return fmt.Errorf("no size given")
+	}
+	*dst = append(*dst, got...)
+	return nil
+}
+
+// appendStrings takes a comma-separated list, or one value per use of the
+// flag, the way every other grid flag here does.
+func appendStrings(dst *[]string, v string) error {
+	var got []string
+	for _, part := range strings.Split(v, ",") {
+		if part = strings.TrimSpace(part); part != "" {
+			got = append(got, part)
+		}
+	}
+	if len(got) == 0 {
+		return fmt.Errorf("no value given")
 	}
 	*dst = append(*dst, got...)
 	return nil

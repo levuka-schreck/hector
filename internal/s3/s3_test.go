@@ -52,7 +52,7 @@ func TestFullObjectLifecycle(t *testing.T) {
 	}
 
 	const size = 300 << 10
-	put := c.Put(ctx, "obj/one", size, body(t, size))
+	put := c.Put(ctx, "obj/one", size, body(t, size), s3.Opts{})
 	if put.Err != nil {
 		t.Fatalf("put: %v", put.Err)
 	}
@@ -90,7 +90,7 @@ func TestFullObjectLifecycle(t *testing.T) {
 		t.Fatalf("head: %v", h.Err)
 	}
 
-	if cp := c.Copy(ctx, "obj/one", "obj/copy"); cp.Err != nil {
+	if cp := c.Copy(ctx, "obj/one", "obj/copy", s3.Opts{}); cp.Err != nil {
 		t.Fatalf("copy: %v", cp.Err)
 	}
 
@@ -125,7 +125,7 @@ func TestAwkwardKeysRoundTrip(t *testing.T) {
 		"percent%sign", "unicode-éè", "dots..and--dashes_x",
 	} {
 		const size = 8 << 10
-		if r := c.Put(ctx, key, size, body(t, size)); r.Err != nil {
+		if r := c.Put(ctx, key, size, body(t, size), s3.Opts{}); r.Err != nil {
 			t.Errorf("put %q: %v", key, r.Err)
 			continue
 		}
@@ -151,7 +151,7 @@ func TestMultipartUpload(t *testing.T) {
 
 	const size = 26 << 20 // six parts at the 5 MiB floor
 	const part = 5 << 20
-	r := c.MultipartPut(ctx, "big/obj", size, part, 3, body(t, size))
+	r := c.MultipartPut(ctx, "big/obj", size, part, 3, body(t, size), s3.Opts{})
 	if r.Err != nil {
 		t.Fatalf("multipart: %v", r.Err)
 	}
@@ -180,7 +180,7 @@ func TestMultipartAbortsOnFailure(t *testing.T) {
 	defer srv.Close()
 	c := newClient(t, srv, nil)
 	srv.SetBehaviour(s3test.Behaviour{ErrorRate: 1}) // every part fails
-	r := c.MultipartPut(context.Background(), "big/fail", 12<<20, 5<<20, 2, body(t, 12<<20))
+	r := c.MultipartPut(context.Background(), "big/fail", 12<<20, 5<<20, 2, body(t, 12<<20), s3.Opts{})
 	if r.Err == nil {
 		t.Fatal("expected the upload to fail")
 	}
@@ -199,7 +199,7 @@ func TestConnectionReuseIsObserved(t *testing.T) {
 
 	keep := newClient(t, srv, nil)
 	const size = 4 << 10
-	keep.Put(ctx, "reuse", size, body(t, size))
+	keep.Put(ctx, "reuse", size, body(t, size), s3.Opts{})
 	for i := 0; i < 10; i++ {
 		if r := keep.Get(ctx, "reuse"); r.Err != nil {
 			t.Fatal(r.Err)
@@ -331,7 +331,7 @@ func TestFirstByteDelayShowsUpAsTTFB(t *testing.T) {
 	c := newClient(t, srv, nil)
 	ctx := context.Background()
 	const size = 64 << 10
-	c.Put(ctx, "slow", size, body(t, size))
+	c.Put(ctx, "slow", size, body(t, size), s3.Opts{})
 
 	fast := c.Get(ctx, "slow")
 	srv.SetBehaviour(s3test.Behaviour{FirstByteDelay: 60 * time.Millisecond})

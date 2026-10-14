@@ -35,6 +35,12 @@ What to measure:
   -s, --size SIZE       object size, repeat to sweep (default 8m)
       --part SIZE       multipart part size, repeat to sweep (default 8m, minimum 5m)
   -c, --concurrency N   parallel workers, repeat to sweep (default 8)
+      --storage-class C the tier to write into, repeat or comma-separate to
+                        sweep: STANDARD, STANDARD_IA, ONEZONE_IA, GLACIER_IR,
+                        INTELLIGENT_TIERING, GLACIER, DEEP_ARCHIVE, or an
+                        endpoint's own. Objects are seeded into each tier, so
+                        reads measure that tier too. Default: no header, so
+                        the bucket's own default applies
       --part-parallel N parts uploaded at once within one object (default 4)
   -n, --objects N       objects per worker per cell (default 20)
   -d, --duration D      run each cell for this long instead of a fixed count
@@ -86,6 +92,7 @@ Examples:
   hector -e 10.0.0.5:9000 -b test --path-style --op all --out minio
   hector -e proxy:8080 -b b --path-style -c 1,4,16,64 -s 1m,64m --op get --out scale
   hector -e s3.amazonaws.com -b b --op multipart -s 1g --part 8m,16m,64m --out parts
+  hector -e s3.amazonaws.com -b b --storage-class STANDARD,STANDARD_IA,GLACIER_IR --out tiers
   hector compare direct.json viaproxy.json --html cost-of-proxy.html
   hector -e s3:9000 -b b --path-style --cluster-host n1 --cluster-host n2 --out pair
 `

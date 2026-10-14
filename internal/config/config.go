@@ -4,6 +4,7 @@ package config
 import (
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"hector/internal/datagen"
@@ -30,10 +31,13 @@ type Config struct {
 	Client    string `json:"client"` // raw or sdk
 
 	// The grid. Every combination of these runs, for every operation.
-	ObjectSizes  []int64 `json:"object_sizes"`
-	PartSizes    []int64 `json:"part_sizes"`
-	Concurrency  []int   `json:"concurrency"`
-	PartParallel int     `json:"part_parallel"` // parts uploaded at once within one object
+	ObjectSizes []int64 `json:"object_sizes"`
+	PartSizes   []int64 `json:"part_sizes"`
+	Concurrency []int   `json:"concurrency"`
+	// StorageClasses is the fourth axis. Empty means one cell with no
+	// x-amz-storage-class header, so the bucket's default applies.
+	StorageClasses []string `json:"storage_classes,omitempty"`
+	PartParallel   int      `json:"part_parallel"` // parts uploaded at once within one object
 
 	// What to measure.
 	Ops      []string      `json:"ops"`
@@ -102,33 +106,65 @@ func Defaults() *Config {
 
 // Point is one cell of the grid.
 type Point struct {
-	Op          string
-	ObjectSize  int64
-	PartSize    int64
-	Concurrency int
+	Op           string
+	ObjectSize   int64
+	PartSize     int64
+	Concurrency  int
+	StorageClass string // empty means the bucket's default
 }
 
 // Points is every cell a profile measures, in run order: concurrency
 // outermost so a scaling curve is contiguous, then object size, then part
 // size, then the operations in lifecycle order so writers precede readers.
 func (c *Config) Points() []Point {
+	classes := c.StorageClasses
+	if len(classes) == 0 {
+		classes = []string{""} // no header: the bucket's default
+	}
 	var out []Point
-	for _, conc := range c.Concurrency {
-		for _, size := range c.ObjectSizes {
-			for _, part := range c.PartSizes {
-				for _, op := range c.orderedOps() {
-					if op == s3.OpMultipart && size < MinPartSize {
-						continue // a multipart upload needs at least one full part
+	for _, class := range classes {
+		for _, conc := range c.Concurrency {
+			for _, size := range c.ObjectSizes {
+				for _, part := range c.PartSizes {
+					for _, op := range c.orderedOps() {
+						if op == s3.OpMultipart && size < MinPartSize {
+							continue // a multipart upload needs at least one full part
+						}
+						if op != s3.OpMultipart && part != c.PartSizes[0] {
+							continue // part size only varies the multipart tests
+						}
+						// Reading out of a tier is the more interesting half
+						// of the question, so every operation is swept: the
+						// objects a read-side cell uses are seeded into that
+						// cell's own class. The exception is a class whose
+						// objects cannot be read at all without restoring
+						// them first -- those cells would measure nothing
+						// but the error path.
+						if s3.Archive(class) && !archiveReadable(op) {
+							continue
+						}
+						out = append(out, Point{Op: op, ObjectSize: size, PartSize: part,
+							Concurrency: conc, StorageClass: class})
 					}
-					if op != s3.OpMultipart && part != c.PartSizes[0] {
-						continue // part size only varies the multipart tests
-					}
-					out = append(out, Point{Op: op, ObjectSize: size, PartSize: part, Concurrency: conc})
 				}
 			}
 		}
 	}
 	return out
+}
+
+// archiveReadable reports whether an operation works against an object in
+// an archive tier. Writing one is fine, and so are the metadata operations:
+// HEAD and LIST read an object's description, which is not archived, and
+// DELETE needs nothing of the object at all. Reading its bytes -- a GET, a
+// ranged GET, or a server-side COPY, which reads the source -- fails with
+// InvalidObjectState until the object has been restored.
+func archiveReadable(op string) bool {
+	switch op {
+	case s3.OpGet, s3.OpRange, s3.OpCopy:
+		return false
+	}
+	return true
 }
 
 // orderedOps puts the operations in the order they must run: something has
@@ -250,8 +286,112 @@ func (c *Config) Finalize() error {
 			"--range %s is larger than the smallest object (%s); ranged reads will return the whole object there",
 			units.Human(c.RangeLen), units.Human(smallest)))
 	}
+	if err := c.finalizeClasses(); err != nil {
+		return err
+	}
 	c.PatternName = c.Pattern.String()
 	return nil
+}
+
+// finalizeClasses tidies the storage-class axis and warns about the two
+// ways it costs money quietly. A profiler that writes a few thousand
+// objects into DEEP_ARCHIVE and deletes them a minute later leaves a bill
+// for 180 days of storage, and nothing in the numbers would ever say so.
+func (c *Config) finalizeClasses() error {
+	var out []string
+	seen := map[string]bool{}
+	for _, cl := range c.StorageClasses {
+		cl = s3.NormalizeClass(cl)
+		if cl == "" || seen[cl] {
+			continue
+		}
+		seen[cl] = true
+		out = append(out, cl)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		return s3.ClassRank(out[i]) < s3.ClassRank(out[j])
+	})
+	c.StorageClasses = out
+	if len(out) == 0 {
+		return nil
+	}
+
+	var unknown []string
+	for _, cl := range out {
+		if !s3.KnownClass(cl) {
+			unknown = append(unknown, cl)
+		}
+	}
+	if len(unknown) > 0 {
+		c.Warnings = append(c.Warnings, fmt.Sprintf(
+			"%s is not a storage class AWS defines; it is sent as given, which is right for an endpoint with tiers of its own and a typo otherwise",
+			strings.Join(unknown, ", ")))
+	}
+
+	// Reads that cannot happen.
+	reads := false
+	for _, op := range c.Ops {
+		if op == s3.OpGet || op == s3.OpRange || op == s3.OpCopy {
+			reads = true
+		}
+	}
+	var archive []string
+	for _, cl := range out {
+		if s3.Archive(cl) {
+			archive = append(archive, cl)
+		}
+	}
+	if reads && len(archive) > 0 {
+		c.Warnings = append(c.Warnings, fmt.Sprintf(
+			"objects in %s cannot be read back without restoring them first, so GET, ranged GET and COPY are skipped for %s; the write, HEAD, LIST and DELETE cells still run",
+			strings.Join(archive, " and "), plural(len(archive), "that class", "those classes")))
+	}
+	if len(archive) == len(out) && !c.hasWritableOp() {
+		return fmt.Errorf("every operation asked for needs to read object data, and every storage class asked for (%s) must be restored before it can be read: there is nothing to measure",
+			strings.Join(archive, ", "))
+	}
+
+	// Money.
+	var minDays []string
+	for _, cl := range out {
+		if d := s3.MinBillableDays(cl); d > 0 {
+			minDays = append(minDays, fmt.Sprintf("%s %d days", cl, d))
+		}
+	}
+	if len(minDays) > 0 {
+		c.Warnings = append(c.Warnings, fmt.Sprintf(
+			"this profile writes objects and deletes them minutes later, but %s have a minimum billable duration (%s); the objects will be charged for that whole period",
+			plural(len(minDays), "one class does", "some classes do"), strings.Join(minDays, ", ")))
+	}
+	if small := c.ObjectSizes[0]; small > 0 {
+		for _, cl := range out {
+			if m := s3.MinBillableBytes(cl); m > 0 && small < m {
+				c.Warnings = append(c.Warnings, fmt.Sprintf(
+					"%s bills a minimum of %s per object and the smallest here is %s, so storage is charged as if every object were the larger size",
+					cl, units.Human(m), units.Human(small)))
+				break
+			}
+		}
+	}
+	return nil
+}
+
+// hasWritableOp reports whether anything in the profile would still run
+// against a tier that cannot be read.
+func (c *Config) hasWritableOp() bool {
+	for _, op := range c.Ops {
+		if archiveReadable(op) {
+			return true
+		}
+	}
+	return false
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
 }
 
 // S3Config is the client configuration this profile implies.

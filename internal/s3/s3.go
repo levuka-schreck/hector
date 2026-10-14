@@ -134,14 +134,17 @@ type Client interface {
 	// Describe is a one-line summary of how this client is configured.
 	Describe() string
 
-	Put(ctx context.Context, key string, size int64, body Body) OpResult
-	MultipartPut(ctx context.Context, key string, size, partSize int64, parallel int, body Body) OpResult
+	// Put, MultipartPut and Copy take Opts because the settings in it --
+	// the storage class, today -- vary across a profile's grid, while the
+	// client and its connection pool are built once for the whole run.
+	Put(ctx context.Context, key string, size int64, body Body, o Opts) OpResult
+	MultipartPut(ctx context.Context, key string, size, partSize int64, parallel int, body Body, o Opts) OpResult
 	Get(ctx context.Context, key string) OpResult
 	GetRange(ctx context.Context, key string, off, length int64) OpResult
 	Head(ctx context.Context, key string) OpResult
 	List(ctx context.Context, prefix string, max int) OpResult
 	Delete(ctx context.Context, key string) OpResult
-	Copy(ctx context.Context, srcKey, dstKey string) OpResult
+	Copy(ctx context.Context, srcKey, dstKey string, o Opts) OpResult
 
 	// ListAll pages through a prefix and returns every key, for cleanup
 	// rather than measurement. It is on the interface rather than on one

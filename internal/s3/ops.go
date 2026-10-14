@@ -13,10 +13,11 @@ import (
 )
 
 // Put uploads an object in one request.
-func (r *Raw) Put(ctx context.Context, key string, size int64, body Body) OpResult {
+func (r *Raw) Put(ctx context.Context, key string, size int64, body Body, o Opts) OpResult {
+	h := map[string]string{"Content-Type": "application/octet-stream"}
+	withClass(h, o.StorageClass)
 	res := r.do(ctx, OpPut, request{
-		method: "PUT", key: key, body: body, size: size,
-		headers: map[string]string{"Content-Type": "application/octet-stream"},
+		method: "PUT", key: key, body: body, size: size, headers: h,
 	})
 	if res.Err == nil {
 		res.Bytes = size // a PUT's payload is what was sent, not what came back
@@ -51,12 +52,22 @@ func (r *Raw) Delete(ctx context.Context, key string) OpResult {
 }
 
 // Copy duplicates an object server-side, with no bytes crossing the client.
-func (r *Raw) Copy(ctx context.Context, srcKey, dstKey string) OpResult {
+func (r *Raw) Copy(ctx context.Context, srcKey, dstKey string, o Opts) OpResult {
 	src := "/" + r.cfg.Bucket + "/" + r.key(srcKey)
+	h := map[string]string{"x-amz-copy-source": src}
+	withClass(h, o.StorageClass)
 	return r.do(ctx, OpCopy, request{
-		method: "PUT", key: dstKey, discard: true,
-		headers: map[string]string{"x-amz-copy-source": src},
+		method: "PUT", key: dstKey, discard: true, headers: h,
 	})
+}
+
+// withClass adds the storage-class header when one was asked for. S3 takes
+// it on a PUT, on the create of a multipart upload and on a COPY; it is not
+// valid on an individual part, and sending it there is an error.
+func withClass(h map[string]string, class string) {
+	if class != "" {
+		h["x-amz-storage-class"] = class
+	}
 }
 
 // List runs one ListObjectsV2 page. Listing scales with the number of keys
@@ -136,7 +147,7 @@ func (r *Raw) ListAll(ctx context.Context, prefix string) ([]string, error) {
 // them at once. This is how large objects reach S3 in practice, and the part
 // size is the tuning knob people most often get wrong: too small and every
 // part costs a round trip, too large and a retry resends more than it should.
-func (r *Raw) MultipartPut(ctx context.Context, key string, size, partSize int64, parallel int, body Body) OpResult {
+func (r *Raw) MultipartPut(ctx context.Context, key string, size, partSize int64, parallel int, body Body, o Opts) OpResult {
 	res := OpResult{Op: OpMultipart, Key: key, Attempts: 1}
 	if partSize < 5<<20 {
 		partSize = 5 << 20 // S3's floor for every part but the last
@@ -145,10 +156,14 @@ func (r *Raw) MultipartPut(ctx context.Context, key string, size, partSize int64
 		parallel = 1
 	}
 
-	// 1. Create.
+	// 1. Create. The storage class belongs here and only here: a part
+	// carrying the header is rejected, and the completed object takes the
+	// class the upload was created with.
+	createHdr := map[string]string{"Content-Type": "application/octet-stream"}
+	withClass(createHdr, o.StorageClass)
 	create := r.do(ctx, OpMultipart, request{
 		method: "POST", key: key, query: url.Values{"uploads": {""}}, discard: true,
-		headers: map[string]string{"Content-Type": "application/octet-stream"},
+		headers: createHdr,
 	})
 	res.Requests += create.Requests
 	res.Phases.Add(create.Phases)

@@ -636,7 +636,8 @@ func (m *Master) collectResults(nodes []*node, seq int) ([]*Msg, error) {
 // only approximately coincide, and adding them would report a number that
 // no moment in the profile actually saw.
 func (m *Master) merge(nodes []*node, pt config.Point, msgs []*Msg) (*result.Cell, error) {
-	cell := &result.Cell{Op: pt.Op, ObjectSize: pt.ObjectSize, Concurrency: pt.Concurrency}
+	cell := &result.Cell{Op: pt.Op, ObjectSize: pt.ObjectSize, Concurrency: pt.Concurrency,
+		StorageClass: pt.StorageClass}
 	if pt.Op == opMultipart {
 		cell.PartSize = pt.PartSize
 	}

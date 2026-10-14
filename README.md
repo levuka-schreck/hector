@@ -47,9 +47,38 @@ are wrong, and almost nothing else reports it.
 | COPY | server-side copy; no bytes cross the client |
 | DELETE | the other half of a lifecycle, and often the slowest |
 
-Each runs across a grid of **object size x part size x concurrency**, and the
-report draws any two of those three axes as a surface with the third held at a
-value you pick.
+Each runs across a grid of **object size x part size x concurrency x storage
+class**, and the report draws any two of those axes as a surface with the
+others held at values you pick.
+
+## Storage classes
+
+```sh
+hector -e s3.amazonaws.com -b my-bucket --op put,get \
+       --storage-class STANDARD,STANDARD_IA,GLACIER_IR --out tiers
+```
+
+`--storage-class` is the tier to write into, and it sweeps like every other
+grid flag. Objects are seeded into each tier separately, so a GET cell for
+STANDARD_IA reads an object that is really in STANDARD_IA — reading out of a
+tier is as much of the question as writing into one.
+
+Two tiers never share an object: the key carries the class, so a leak between
+them is impossible rather than merely unlikely.
+
+hector knows what the tiers cost you:
+
+- **GLACIER and DEEP_ARCHIVE cannot be read** without restoring first, so GET,
+  ranged GET and COPY are skipped for them and the run says so. The write,
+  HEAD, LIST and DELETE cells still run. GLACIER_IR reads normally.
+- **Minimum billable duration.** A profile writes objects and deletes them
+  minutes later. In DEEP_ARCHIVE that is billed as 180 days. hector warns.
+- **Minimum billable object size.** The IA and archive classes bill 128 KiB
+  per object, so a profile of 4 KiB objects costs 32 times what it looks like.
+  hector warns about that too.
+
+Anything hector does not recognise is sent as given, with a note in case it
+was a typo — an S3-compatible endpoint's own tiers are nobody else's business.
 
 ## Quick start
 
@@ -62,6 +91,10 @@ hector -e https://s3.us-east-1.amazonaws.com -b my-bucket --out first
 
 # the scaling question: where does this endpoint stop getting faster?
 hector -e s3.amazonaws.com -b my-bucket --op get -c 1,4,16,64,128 -s 1m,64m --out scale
+
+# which tier should this data live in?
+hector -e s3.amazonaws.com -b my-bucket --op put,get -s 1m,64m \
+       --storage-class STANDARD,STANDARD_IA,GLACIER_IR --out tiers
 
 # the part-size question, for large uploads
 hector -e s3.amazonaws.com -b my-bucket --op multipart -s 1g --part 8m,16m,64m --out parts
@@ -136,6 +169,7 @@ also has the SDK backend, and needs network access once to fetch it.
 | `--retries N` | Defaults to **0**. Retrying hides throttling and errors, which are usually the most useful thing a profile can tell you. |
 | `--no-keep-alive` | Deliberately measure the cost of connection setup. |
 | `--sign-payload` | Hash bodies instead of `UNSIGNED-PAYLOAD`. That is SHA-256 over every uploaded byte, on your CPU, and it is included in the upload rate. |
+| `--storage-class C` | The tier to write into; repeat or comma-separate to sweep. Objects are seeded per tier, so reads measure that tier too. Default: no header, so the bucket's own default applies. |
 | `--pattern` | Default is incompressible random data with every 4 KiB block uniquely stamped. An endpoint that compresses or deduplicates will serve zeroes from almost nothing. `compress:N` and `dedupe:N` measure data reduction on purpose. |
 | `--warmup N` | Unmeasured operations first, so the connection pool is warm before anything is recorded. Default 2. |
 

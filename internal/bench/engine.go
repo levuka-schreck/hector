@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -133,7 +134,13 @@ func maxConcurrency(c *config.Config) int {
 // runPoints walks the grid.
 func (e *Engine) runPoints(ctx context.Context, r *result.Result, pool *keyPool, stop *atomic.Bool, warn func(string)) error {
 	c := e.Cfg
-	seeded := map[int64]bool{}
+	// Seeding is per size and per class: an object written to one tier is
+	// not an object in another, so each tier's read cells need their own.
+	type seedKey struct {
+		size  int64
+		class string
+	}
+	seeded := map[seedKey]bool{}
 	// Cells are numbered from 1 so that a sequence number is never zero on
 	// the wire, where zero means "not a cell".
 	seq := 0
@@ -144,11 +151,12 @@ func (e *Engine) runPoints(ctx context.Context, r *result.Result, pool *keyPool,
 		}
 		// Readers need something to read. Seed once per object size, with
 		// the same content the writers would have used.
-		if needsSeed(pt.Op) && !seeded[pt.ObjectSize] {
+		sk := seedKey{pt.ObjectSize, pt.StorageClass}
+		if needsSeed(pt.Op) && !seeded[sk] {
 			if err := e.seed(ctx, pool, pt, stop, warn); err != nil {
 				return err
 			}
-			seeded[pt.ObjectSize] = true
+			seeded[sk] = true
 		}
 		// DELETE consumes what it touches, so it gets its own objects
 		// rather than eating the corpus the reads depend on.
@@ -204,12 +212,13 @@ func (e *Engine) seed(ctx context.Context, pool *keyPool, pt config.Point, stop 
 		go func(i int) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			key := pool.key(pt.ObjectSize, i)
-			// Already there from an earlier cell at this size? Leave it.
+			key := pool.key(pt.StorageClass, pt.ObjectSize, i)
+			// Already there from an earlier cell at this size and class?
+			// Leave it.
 			if h := e.Client.Head(ctx, key); h.Err == nil {
 				return
 			}
-			res := e.Client.Put(ctx, key, pt.ObjectSize, pool.body(i, pt.ObjectSize))
+			res := e.Client.Put(ctx, key, pt.ObjectSize, pool.body(i, pt.ObjectSize), opts(pt))
 			if res.Err != nil && firstErr.Load() == nil {
 				firstErr.Store(res.Err)
 			}
@@ -242,7 +251,7 @@ func (e *Engine) seedDeletes(ctx context.Context, pool *keyPool, pt config.Point
 			go func(id, k int) {
 				defer wg.Done()
 				defer func() { <-sem }()
-				if r := e.Client.Put(ctx, pool.deleteKey(pt, id, k), size, pool.body(id*31+k, size)); r.Err != nil {
+				if r := e.Client.Put(ctx, pool.deleteKey(pt, id, k), size, pool.body(id*31+k, size), opts(pt)); r.Err != nil {
 					if firstErr.Load() == nil {
 						firstErr.Store(r.Err)
 					}
@@ -262,6 +271,7 @@ func (e *Engine) runCell(ctx context.Context, pool *keyPool, pt config.Point, st
 	c := e.Cfg
 	cell := &result.Cell{
 		Op: pt.Op, ObjectSize: pt.ObjectSize, Concurrency: pt.Concurrency,
+		StorageClass: pt.StorageClass,
 	}
 	if pt.Op == s3.OpMultipart {
 		cell.PartSize = pt.PartSize
@@ -433,11 +443,12 @@ func (e *Engine) once(ctx context.Context, id, n int, pt config.Point, pool *key
 	cl := e.Client
 	switch pt.Op {
 	case s3.OpPut:
-		k := pool.writeKey(pt.ObjectSize, id, n)
-		return cl.Put(ctx, k, pt.ObjectSize, pool.body(id*100003+n, pt.ObjectSize))
+		k := pool.writeKey(pt, id, n)
+		return cl.Put(ctx, k, pt.ObjectSize, pool.body(id*100003+n, pt.ObjectSize), opts(pt))
 	case s3.OpMultipart:
-		k := pool.writeKey(pt.ObjectSize, id, n)
-		return cl.MultipartPut(ctx, k, pt.ObjectSize, pt.PartSize, c.PartParallel, pool.body(id*100003+n, pt.ObjectSize))
+		k := pool.writeKey(pt, id, n)
+		return cl.MultipartPut(ctx, k, pt.ObjectSize, pt.PartSize, c.PartParallel,
+			pool.body(id*100003+n, pt.ObjectSize), opts(pt))
 	case s3.OpGet:
 		return cl.Get(ctx, pool.readKey(pt, id, n))
 	case s3.OpRange:
@@ -455,12 +466,15 @@ func (e *Engine) once(ctx context.Context, id, n int, pt config.Point, pool *key
 	case s3.OpList:
 		return cl.List(ctx, pool.listPrefix(), c.ListKeys)
 	case s3.OpCopy:
-		return cl.Copy(ctx, pool.readKey(pt, id, n), pool.copyKey(id, n))
+		return cl.Copy(ctx, pool.readKey(pt, id, n), pool.copyKey(pt, id, n), opts(pt))
 	case s3.OpDelete:
 		return cl.Delete(ctx, pool.deleteKey(pt, id, n))
 	}
 	return s3.OpResult{Op: pt.Op, Err: fmt.Errorf("unknown operation %q", pt.Op)}
 }
+
+// opts carries the settings that vary per grid point rather than per run.
+func opts(pt config.Point) s3.Opts { return s3.Opts{StorageClass: pt.StorageClass} }
 
 func errCode(err error) string {
 	var e *s3.Error
@@ -599,16 +613,32 @@ func (p *keyPool) body(stream int, size int64) s3.Body {
 // keys that were never created.
 func (p *keyPool) corpusSize() int { return p.corpus }
 
-func (p *keyPool) key(size int64, i int) string {
-	return fmt.Sprintf("%s/seed/%d/%06d", p.base, size, i)
+// Every key carries the storage class it was written for. Two tiers must
+// not share an object: a GET cell for STANDARD_IA that read an object
+// written as STANDARD would be measuring the wrong tier, and would do it
+// silently.
+func classSeg(class string) string {
+	if class == "" {
+		return "default"
+	}
+	return strings.Map(func(r rune) rune {
+		if r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
+			return r
+		}
+		return '-'
+	}, class)
 }
 
-func (p *keyPool) writeKey(size int64, id, n int) string {
-	return fmt.Sprintf("%s/w/%d/%03d-%06d", p.base, size, id, n)
+func (p *keyPool) key(class string, size int64, i int) string {
+	return fmt.Sprintf("%s/seed/%s/%d/%06d", p.base, classSeg(class), size, i)
 }
 
-func (p *keyPool) copyKey(id, n int) string {
-	return fmt.Sprintf("%s/c/%03d-%06d", p.base, id, n)
+func (p *keyPool) writeKey(pt config.Point, id, n int) string {
+	return fmt.Sprintf("%s/w/%s/%d/%03d-%06d", p.base, classSeg(pt.StorageClass), pt.ObjectSize, id, n)
+}
+
+func (p *keyPool) copyKey(pt config.Point, id, n int) string {
+	return fmt.Sprintf("%s/c/%s/%03d-%06d", p.base, classSeg(pt.StorageClass), id, n)
 }
 
 // readKey spreads workers across the seeded objects so they are not all
@@ -618,14 +648,15 @@ func (p *keyPool) readKey(pt config.Point, id, n int) string {
 	if c == 0 {
 		c = 1
 	}
-	return p.key(pt.ObjectSize, (id*7+n)%c)
+	return p.key(pt.StorageClass, pt.ObjectSize, (id*7+n)%c)
 }
 
 // deleteKey names one object this cell will delete. Keys are unique per
 // cell, worker and iteration, so nothing is deleted twice and nothing else
 // depends on them.
 func (p *keyPool) deleteKey(pt config.Point, id, n int) string {
-	return fmt.Sprintf("%s/d/%d-%d/%03d-%06d", p.base, pt.ObjectSize, pt.Concurrency, id, n)
+	return fmt.Sprintf("%s/d/%s/%d-%d/%03d-%06d", p.base, classSeg(pt.StorageClass),
+		pt.ObjectSize, pt.Concurrency, id, n)
 }
 
 // deleteBudget is how many objects each worker of a delete cell gets. In

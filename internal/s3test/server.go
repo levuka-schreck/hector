@@ -79,10 +79,12 @@ type object struct {
 	etag     string
 	modified time.Time
 	data     []byte // kept only up to MaxObjectBytes
+	class    string // whatever x-amz-storage-class asked for
 }
 
 type upload struct {
 	key   string
+	class string // taken from the create, as S3 does
 	mu    sync.Mutex
 	parts map[int]*object
 }
@@ -130,6 +132,29 @@ func (s *Server) ObjectCount() int {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return len(s.objects)
+}
+
+// archived reports whether a class needs restoring before it can be read.
+// It mirrors s3.Archive rather than importing it: this endpoint stands in
+// for the service, and a stand-in that shares the client's opinion of the
+// rules is not testing them.
+func archived(class string) bool {
+	switch strings.ToUpper(strings.TrimSpace(class)) {
+	case "GLACIER", "DEEP_ARCHIVE":
+		return true
+	}
+	return false
+}
+
+// Class is the storage class an object was written with, for tests that
+// check the header arrived.
+func (s *Server) Class(key string) string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if o := s.objects[key]; o != nil {
+		return o.class
+	}
+	return ""
 }
 
 // Keys lists what the bucket holds, sorted, so a test can check where
@@ -184,7 +209,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	case r.Method == "GET" && key == "":
 		s.list(w, q)
 	case r.Method == "POST" && q.Has("uploads"):
-		s.createUpload(w, key)
+		s.createUpload(w, r, key)
 	case r.Method == "PUT" && q.Get("uploadId") != "":
 		s.putPart(w, r, q)
 	case r.Method == "POST" && q.Get("uploadId") != "":
@@ -255,6 +280,7 @@ func (s *Server) put(w http.ResponseWriter, r *http.Request, key string) {
 		writeErr(w, 400, "IncompleteBody", err.Error())
 		return
 	}
+	o.class = r.Header.Get("x-amz-storage-class")
 	s.mu.Lock()
 	s.objects[key] = o
 	s.mu.Unlock()
@@ -299,6 +325,19 @@ func (s *Server) get(w http.ResponseWriter, r *http.Request, key string, headOnl
 	if o == nil {
 		writeErr(w, 404, "NoSuchKey", "the specified key does not exist")
 		return
+	}
+	// An archived object cannot be read without restoring it first, which
+	// is what a real endpoint says and what makes a profile that reads back
+	// from GLACIER measure nothing but the error path. HEAD still works:
+	// metadata is not archived.
+	if !headOnly && archived(o.class) {
+		w.Header().Set("x-amz-storage-class", o.class)
+		writeErr(w, 403, "InvalidObjectState",
+			"the operation is not valid for the object's storage class")
+		return
+	}
+	if o.class != "" {
+		w.Header().Set("x-amz-storage-class", o.class)
 	}
 	start, end := int64(0), o.size-1
 	status := 200
@@ -371,11 +410,17 @@ func (s *Server) copy(w http.ResponseWriter, r *http.Request, dst string) {
 	if k, err := url.PathUnescape(srcKey); err == nil {
 		srcKey = k
 	}
+	class := r.Header.Get("x-amz-storage-class")
 	s.mu.Lock()
 	o := s.objects[srcKey]
 	if o != nil {
 		cp := *o
 		cp.modified = time.Now().UTC()
+		// A copy without the header keeps the source's class, which is what
+		// S3 does; with it, the copy is written to the class named.
+		if class != "" {
+			cp.class = class
+		}
 		s.objects[dst] = &cp
 	}
 	s.mu.Unlock()
@@ -406,8 +451,9 @@ func (s *Server) list(w http.ResponseWriter, q url.Values) {
 	}
 	sort.Strings(keys)
 	type row struct {
-		key  string
-		size int64
+		key   string
+		size  int64
+		class string
 	}
 	var rows []row
 	truncated := false
@@ -420,7 +466,7 @@ func (s *Server) list(w http.ResponseWriter, q url.Values) {
 			truncated = true
 			break
 		}
-		rows = append(rows, row{k, s.objects[k].size})
+		rows = append(rows, row{k, s.objects[k].size, s.objects[k].class})
 	}
 	s.mu.RUnlock()
 
@@ -429,7 +475,11 @@ func (s *Server) list(w http.ResponseWriter, q url.Values) {
 	fmt.Fprintf(&b, "<Name>%s</Name><Prefix>%s</Prefix><KeyCount>%d</KeyCount><MaxKeys>%d</MaxKeys><IsTruncated>%t</IsTruncated>",
 		s.Bucket, xmlEsc(prefix), len(rows), maxKeys, truncated)
 	for _, r := range rows {
-		fmt.Fprintf(&b, "<Contents><Key>%s</Key><Size>%d</Size><StorageClass>STANDARD</StorageClass></Contents>", xmlEsc(r.key), r.size)
+		cls := r.class
+		if cls == "" {
+			cls = "STANDARD"
+		}
+		fmt.Fprintf(&b, "<Contents><Key>%s</Key><Size>%d</Size><StorageClass>%s</StorageClass></Contents>", xmlEsc(r.key), r.size, xmlEsc(cls))
 	}
 	if truncated && len(rows) > 0 {
 		fmt.Fprintf(&b, "<NextContinuationToken>%s</NextContinuationToken>", xmlEsc(rows[len(rows)-1].key))
@@ -441,10 +491,11 @@ func (s *Server) list(w http.ResponseWriter, q url.Values) {
 	io.WriteString(w, b.String())
 }
 
-func (s *Server) createUpload(w http.ResponseWriter, key string) {
+func (s *Server) createUpload(w http.ResponseWriter, r *http.Request, key string) {
 	id := fmt.Sprintf("u%d-%d", time.Now().UnixNano(), s.requests.Load())
 	s.mu.Lock()
-	s.uploads[id] = &upload{key: key, parts: map[int]*object{}}
+	s.uploads[id] = &upload{key: key, class: r.Header.Get("x-amz-storage-class"),
+		parts: map[int]*object{}}
 	s.mu.Unlock()
 	w.Header().Set("Content-Type", "application/xml")
 	w.WriteHeader(200)
@@ -526,7 +577,8 @@ func (s *Server) completeUpload(w http.ResponseWriter, r *http.Request, key, id 
 	}
 	etag := fmt.Sprintf(`"%s-%d"`, hex.EncodeToString(md5.New().Sum(nil))[:32], len(nums))
 	s.mu.Lock()
-	s.objects[key] = &object{size: total, etag: etag, modified: time.Now().UTC(), data: data}
+	s.objects[key] = &object{size: total, etag: etag, modified: time.Now().UTC(),
+		data: data, class: up.class}
 	s.mu.Unlock()
 	w.Header().Set("Content-Type", "application/xml")
 	w.WriteHeader(200)

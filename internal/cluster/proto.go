@@ -103,10 +103,11 @@ type Msg struct {
 // CellKey identifies a grid point, so a result can be matched to the cell it
 // belongs to even if messages arrive out of order.
 type CellKey struct {
-	Op          string `json:"op"`
-	ObjectSize  int64  `json:"object_size"`
-	PartSize    int64  `json:"part_size,omitempty"`
-	Concurrency int    `json:"concurrency"`
+	Op           string `json:"op"`
+	ObjectSize   int64  `json:"object_size"`
+	PartSize     int64  `json:"part_size,omitempty"`
+	Concurrency  int    `json:"concurrency"`
+	StorageClass string `json:"storage_class,omitempty"`
 }
 
 // Setup is the whole profile configuration, sent to each agent once when it

@@ -181,11 +181,12 @@ func translate(op, key string, err error) error {
 	return e
 }
 
-func (c *SDK) Put(ctx context.Context, key string, size int64, body Body) OpResult {
+func (c *SDK) Put(ctx context.Context, key string, size int64, body Body, o Opts) OpResult {
 	return c.track(ctx, OpPut, key, func(ctx context.Context, _ *opTrace) (int64, error) {
 		_, err := c.api.PutObject(ctx, &awss3.PutObjectInput{
 			Bucket: aws.String(c.cfg.Bucket), Key: aws.String(c.key(key)),
 			Body: body(), ContentLength: aws.Int64(size),
+			StorageClass: types.StorageClass(o.StorageClass),
 		})
 		if err != nil {
 			return 0, err
@@ -239,11 +240,12 @@ func (c *SDK) Delete(ctx context.Context, key string) OpResult {
 	})
 }
 
-func (c *SDK) Copy(ctx context.Context, srcKey, dstKey string) OpResult {
+func (c *SDK) Copy(ctx context.Context, srcKey, dstKey string, o Opts) OpResult {
 	return c.track(ctx, OpCopy, dstKey, func(ctx context.Context, _ *opTrace) (int64, error) {
 		_, err := c.api.CopyObject(ctx, &awss3.CopyObjectInput{
 			Bucket: aws.String(c.cfg.Bucket), Key: aws.String(c.key(dstKey)),
-			CopySource: aws.String(c.cfg.Bucket + "/" + c.key(srcKey)),
+			CopySource:   aws.String(c.cfg.Bucket + "/" + c.key(srcKey)),
+			StorageClass: types.StorageClass(o.StorageClass),
 		})
 		return 0, err
 	})
@@ -276,7 +278,7 @@ func (c *SDK) List(ctx context.Context, prefix string, maxKeys int) OpResult {
 	return res
 }
 
-func (c *SDK) MultipartPut(ctx context.Context, key string, size, partSize int64, parallel int, body Body) OpResult {
+func (c *SDK) MultipartPut(ctx context.Context, key string, size, partSize int64, parallel int, body Body, o Opts) OpResult {
 	if partSize < 5<<20 {
 		partSize = 5 << 20 // S3's floor for every part but the last
 	}
@@ -284,7 +286,10 @@ func (c *SDK) MultipartPut(ctx context.Context, key string, size, partSize int64
 	bucket, k := aws.String(c.cfg.Bucket), aws.String(c.key(key))
 
 	res := c.track(ctx, OpMultipart, key, func(ctx context.Context, _ *opTrace) (int64, error) {
-		create, err := c.api.CreateMultipartUpload(ctx, &awss3.CreateMultipartUploadInput{Bucket: bucket, Key: k})
+		// The class goes on the create; a part carrying it is rejected, and
+		// the finished object takes the class the upload was created with.
+		create, err := c.api.CreateMultipartUpload(ctx, &awss3.CreateMultipartUploadInput{
+			Bucket: bucket, Key: k, StorageClass: types.StorageClass(o.StorageClass)})
 		if err != nil {
 			return 0, fmt.Errorf("create multipart upload: %w", err)
 		}
